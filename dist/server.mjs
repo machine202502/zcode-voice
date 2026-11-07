@@ -193,6 +193,20 @@ function pluginVersion() {
   try { return readJson(join(ROOT, '.zcode-plugin', 'plugin.json')).version || '0.0.0'; } catch { return '0.0.0'; }
 }
 
+// иконка плагина как data URI: MCP-хост может показать её рядом с сервером
+let iconCache;
+function pluginIcon() {
+  if (iconCache !== undefined) return iconCache;
+  iconCache = null;
+  for (const p of [join(ROOT, 'dist', 'ui', 'icon-128.png'), join(ROOT, 'icon.png')]) {
+    try {
+      iconCache = { src: 'data:image/png;base64,' + readFileSync(p).toString('base64'), mimeType: 'image/png', sizes: '128x128' };
+      break;
+    } catch { }
+  }
+  return iconCache;
+}
+
 function spawnRun(cmd, args) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { windowsHide: true });
@@ -1342,7 +1356,11 @@ createInterface({ input: process.stdin, terminal: false }).on('line', (line) => 
       reply(id, {
         protocolVersion: (params && params.protocolVersion) || '2025-06-18',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'zcode-voice', version: pluginVersion() },
+        serverInfo: {
+          name: 'zcode-voice',
+          version: pluginVersion(),
+          ...(pluginIcon() ? { icons: [pluginIcon()] } : {}),
+        },
       });
       break;
     case 'notifications/initialized':
