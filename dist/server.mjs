@@ -19,12 +19,24 @@ const TOKENS_SHA = '17cc514451bcceac9c280068c71502f8448f99e9fb1456b8d0761651fd03
 // ffmpeg: закреплённая сборка вместо плавающего `latest` (защита от подмены и
 // невоспроизводимых установок). У BtbN старые autobuild-релизы удаляются, поэтому
 // при 404 этот пин нужно обновить на актуальный тег+ассет+хеш.
+// Значения по умолчанию можно переопределить в настройках плагина
+// (Settings -> Plugin Management -> Installed -> zcode-voice -> Advanced):
+// они приходят как ZCODE_VOICE_FFMPEG_URL / _SHA256 / _PATH.
 const FFMPEG_TAG = 'autobuild-2026-11-07-12-47';
 const FFMPEG_ASSET = 'ffmpeg-N-128560-g967f0ffb10-win64-gpl.zip';
 const FFMPEG_SHA = 'a0dfabeda2b42971e40f8deb9c47e006ba1cf68c31ff7827a542a2062c815da1';
 const FFMPEG_URL = `https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_TAG}/${FFMPEG_ASSET}`;
-const FFMPEG_HINT = 'Установите ffmpeg вручную (winget install --id Gyan.FFmpeg) — плагин подхватит его из PATH.';
+const FFMPEG_HINT = 'Установите ffmpeg вручную (winget install --id Gyan.FFmpeg) — плагин подхватит его из PATH, либо укажите путь в настройках плагина.';
 const MAX_RECORD_SEC = 180;
+
+// URL и SHA-256 задаются только парой: если в настройках заполнено и то и другое -
+// берём их, иначе остаётся встроенная закреплённая сборка (проверка не отключается).
+function ffmpegSource() {
+  const url = (process.env.ZCODE_VOICE_FFMPEG_URL || '').trim();
+  const sha = (process.env.ZCODE_VOICE_FFMPEG_SHA256 || '').trim().toLowerCase();
+  if (url && sha) return { url, sha, label: url };
+  return { url: FFMPEG_URL, sha: FFMPEG_SHA, label: FFMPEG_TAG };
+}
 
 function dataRoot() {
   if (process.env.ZCODE_VOICE_DATA_ROOT) return process.env.ZCODE_VOICE_DATA_ROOT;
@@ -134,6 +146,12 @@ async function hasDshow(ffmpeg) {
 }
 
 async function findFfmpeg() {
+  const configured = (process.env.ZCODE_VOICE_FFMPEG_PATH || '').trim();
+  if (configured) {
+    if (!existsSync(configured)) throw new Error(`ffmpeg не найден по пути из настроек: ${configured}`);
+    if (await hasDshow(configured)) return configured;
+    throw new Error(`ffmpeg из настроек не поддерживает dshow: ${configured}`);
+  }
   const local = join(dataRoot(), 'bin', 'ffmpeg.exe');
   if (existsSync(local) && (await hasDshow(local))) return local;
   try {
@@ -153,10 +171,11 @@ async function ensureFfmpeg() {
   const zip = join(dataRoot(), 'ffmpeg.zip');
   const extract = join(dataRoot(), '.ffmpeg-extract');
   mkdirSync(extract, { recursive: true });
+  const src = ffmpegSource();
   try {
-    await download(FFMPEG_URL, zip, FFMPEG_SHA);
+    await download(src.url, zip, src.sha);
   } catch (e) {
-    throw new Error(`Не удалось скачать ffmpeg (${FFMPEG_TAG}): ${e.message}. ${FFMPEG_HINT}`);
+    throw new Error(`Не удалось скачать ffmpeg (${src.label}): ${e.message}. ${FFMPEG_HINT}`);
   }
   const tar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
   await spawnRun(tar, ['-xf', zip, '-C', extract]);
@@ -424,11 +443,18 @@ async function callTool(name, args) {
     return { logged: true };
   }
   if (name === 'voice_status') {
+    const custom = Boolean(
+      (process.env.ZCODE_VOICE_FFMPEG_URL || '').trim() && (process.env.ZCODE_VOICE_FFMPEG_SHA256 || '').trim()
+    );
     return {
       dataRoot: dataRoot(),
       engine: existsSync(enginePath()) ? 'ok' : 'missing (voice_setup)',
       model: existsSync(modelPath()) ? 'ok' : 'missing (voice_setup)',
       ffmpeg: (await findFfmpeg().catch(() => null)) ? 'ok' : 'will be downloaded on first recording',
+      ffmpegSource: (process.env.ZCODE_VOICE_FFMPEG_PATH || '').trim()
+        ? 'path from settings: ' + process.env.ZCODE_VOICE_FFMPEG_PATH.trim()
+        : custom ? 'settings: ' + process.env.ZCODE_VOICE_FFMPEG_URL.trim() : 'built-in pin: ' + FFMPEG_TAG,
+      ffmpegSha256: ffmpegSource().sha,
       recording: rec && rec.child ? 'active' : 'idle',
       rms: rec && rec.child ? tailRms(rec.raw, 6400) : 0,
       panel: 'New tab -> App plugins -> Voice',

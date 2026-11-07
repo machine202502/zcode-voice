@@ -20,6 +20,18 @@ Recognition is **fully local and offline** — the open SOTA model for Russian s
 3. **Personal → zcode-voice → Install**
 4. The first recording auto-downloads the engine + model (~224 MB, one time) into the user data directory. No Node/Python required — everything ships inside the plugin.
 
+## Settings
+
+**Settings → Plugin Management → Installed → zcode-voice → Advanced.** Values are stored by ZCode in `~/.zcode/cli/config.json` (under `plugins`) and passed to the plugin server as environment variables.
+
+| Field | Env | Default |
+|---|---|---|
+| `ffmpeg_path` | `ZCODE_VOICE_FFMPEG_PATH` | empty — if set, this `ffmpeg.exe` is used and nothing is downloaded |
+| `ffmpeg_url` | `ZCODE_VOICE_FFMPEG_URL` | pinned BtbN build shipped with the release |
+| `ffmpeg_sha256` | `ZCODE_VOICE_FFMPEG_SHA256` | SHA-256 of that build |
+
+URL and SHA-256 are a pair: the plugin only accepts a custom pair when both are filled, and always verifies the hash — a mismatch aborts the download. Leave both empty to fall back to the built-in pin. Set `ffmpeg_path` if you already have an ffmpeg build with dshow (e.g. `winget install Gyan.FFmpeg`) — that skips the download entirely.
+
 ## Usage
 
 | What | How |
@@ -69,3 +81,5 @@ Third-party components are downloaded at first run and keep their own licenses: 
 4. Первая запись автоматически скачает движок и модель (~224 МБ, один раз)
 
 **Как пользоваться:** панель — «Record» → говорите → пауза → правьте → «To chat» или «Copy»; либо `/voice` → говорите → пауза → текст сам встанет вашим сообщением; расшифровать WAV или продиагностировать — просто попросите агента (инструменты `voice_transcribe` и `voice_status`).
+
+**Настройки:** **Settings → Plugin Management → Installed → zcode-voice → Advanced** — `ffmpeg_path` (свой ffmpeg.exe, тогда ничего не скачивается), `ffmpeg_url` + `ffmpeg_sha256` (закреплённая сборка и её хеш; проверка обязательна, пустая пара = встроенный пин).
