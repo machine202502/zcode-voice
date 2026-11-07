@@ -200,7 +200,8 @@ function pluginIcon() {
   iconCache = null;
   for (const p of [join(ROOT, 'dist', 'ui', 'icon-128.png'), join(ROOT, 'icon.png')]) {
     try {
-      iconCache = { src: 'data:image/png;base64,' + readFileSync(p).toString('base64'), mimeType: 'image/png', sizes: '128x128' };
+      // sizes в MCP — массив строк (Icon.sizes: string[]), не строка
+      iconCache = { src: 'data:image/png;base64,' + readFileSync(p).toString('base64'), mimeType: 'image/png', sizes: ['128x128'] };
       break;
     } catch { }
   }
