@@ -521,6 +521,14 @@ let pluginVersion = '';
 const REPO_URL = 'https://github.com/machine202502/zcode-voice';
 const VOICE_BUTTON_URL = 'https://machine202502.github.io/voice-button/';
 
+// в sandbox-iframe обычные ссылки не открываются: просим хост через ui/open-link
+function openLink(url) {
+  if (!url) return;
+  request('ui/open-link', { url }).catch(() => {
+    try { window.open(url, '_blank', 'noopener'); } catch { }
+  });
+}
+
 function renderAbout() {
   const box = $('aboutBox');
   if (!box) return;
@@ -528,12 +536,19 @@ function renderAbout() {
   if (pluginVersion) box.appendChild(el('div', null, t('aboutVersion') + ' ' + pluginVersion));
   const line = (href, label) => {
     const d = el('div');
-    d.appendChild(el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label));
+    d.appendChild(el('a', { href, target: '_blank', rel: 'noopener noreferrer', 'data-external': href }, label));
     return d;
   };
   box.appendChild(line(REPO_URL, t('aboutRepo')));
   box.appendChild(line(VOICE_BUTTON_URL, t('aboutVoice')));
 }
+
+document.addEventListener('click', (e) => {
+  const a = e.target && e.target.closest ? e.target.closest('a[data-external]') : null;
+  if (!a) return;
+  e.preventDefault();
+  openLink(a.getAttribute('data-external') || a.href);
+});
 
 function fmtSize(n) {
   if (!n) return '';
