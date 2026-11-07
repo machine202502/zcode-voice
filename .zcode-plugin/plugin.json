@@ -1,6 +1,6 @@
 {
   "name": "zcode-voice",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "license": "MIT",
   "commands": "./commands",
   "description": "Voice input for ZCode: a Voice panel and the /voice command. Offline speech recognition via sherpa-onnx - Russian, English, Chinese and more; pick GigaAM, SenseVoice, Whisper, Paraformer, FunASR-nano (Qwen3) or your own ONNX model.",
