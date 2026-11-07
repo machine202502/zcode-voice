@@ -1,9 +1,9 @@
-{
+﻿{
   "name": "zcode-voice",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
   "commands": "./commands",
-  "description": "Голосовой ввод ZCode: панель Voice (App plugins). Запись ведёт серверная часть плагина (ffmpeg), панель показывает прогресс и редактируемый текст; повторные записи дописываются. Офлайн-распознавание GigaAM v3.",
+  "description": "Голосовой ввод ZCode: панель Voice (App plugins). Запись ведёт серверная часть плагина (ffmpeg), панель показывает прогресс и редактируемый текст. Офлайн-распознавание sherpa-onnx: русский, английский, китайский и другие языки; выбор модели (GigaAM, SenseVoice, Whisper, Paraformer, FunASR-nano/Qwen3) или локальной ONNX-модели.",
   "author": {
     "name": "wmachine"
   },
@@ -30,7 +30,7 @@
     "model_path": {
       "type": "string",
       "default": "",
-      "description": "Локальная модель: путь к model.int8.onnx или к каталогу с model.int8.onnx и tokens.txt (необязательно)."
+      "description": "Локальная модель распознавания: путь к папке с ONNX-моделью (NeMo CTC, SenseVoice, Whisper, Paraformer, Transducer, FunASR-nano) или к одному .onnx-файлу (необязательно). Обычно удобнее выбрать модель в панели Voice → Settings."
     },
     "ffmpeg_path": {
       "type": "string",

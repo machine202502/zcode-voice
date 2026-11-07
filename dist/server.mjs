@@ -15,9 +15,151 @@ const IS_WIN = process.platform === 'win32';
 const SHERPA_VERSION = '1.13.8';
 const SHERPA_URL = `https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VERSION}/sherpa-onnx-v${SHERPA_VERSION}-win-x64-shared-MD-Release.tar.bz2`;
 const SHERPA_SHA = '3e971a04b2e0ba4dfa53d381a006367ce8c9f5f09b4ae00043e9845c2baded22';
-const MODEL_REPO = 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16/resolve/main';
-const MODEL_SHA = 'f86ebfa0429ced91be6054fc344827e9c6c2572f3c318416cd974b06f66437ec';
-const TOKENS_SHA = '17cc514451bcceac9c280068c71502f8448f99e9fb1456b8d0761651fd0392f2';
+// ================= каталог моделей =================
+// Каждая модель описывает файлы (с SHA-256 и размером) и то, как собрать аргументы
+// для sherpa-onnx-offline. Семейства: nemo-ctc | sense-voice | whisper | paraformer |
+// transducer | telespeech | funasr-nano. Добавить новую ONNX-модель = добавить запись.
+const HF = (repo) => `https://huggingface.co/${repo}/resolve/main`;
+const WHISPER_LANGS = ['en', 'ru', 'zh', 'de', 'fr', 'es', 'it', 'pt', 'ja', 'ko', 'uk', 'tr', 'ar', 'hi', 'vi'];
+
+const MODELS = [
+  {
+    id: 'gigaam-v3',
+    name: 'GigaAM v3',
+    family: 'nemo-ctc',
+    languages: ['ru'],
+    note: 'русский, максимальная точность',
+    repo: HF('csukuangfj/sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16'),
+    files: [
+      { name: 'model.int8.onnx', size: 224721476, sha256: 'f86ebfa0429ced91be6054fc344827e9c6c2572f3c318416cd974b06f66437ec' },
+      { name: 'tokens.txt', size: 196, sha256: '17cc514451bcceac9c280068c71502f8448f99e9fb1456b8d0761651fd0392f2' },
+    ],
+    arg: (d) => [`--nemo-ctc-model=${join(d, 'model.int8.onnx')}`, `--tokens=${join(d, 'tokens.txt')}`],
+  },
+  {
+    id: 'sense-voice-small',
+    name: 'SenseVoice Small',
+    family: 'sense-voice',
+    languages: ['zh', 'en', 'ja', 'ko', 'yue'],
+    note: 'китайский/английский/японский/корейский/кантонский, очень быстрая',
+    repo: HF('csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09'),
+    files: [
+      { name: 'model.int8.onnx', size: 237115547, sha256: '12ca1a2ae7ecf3e0019ef2822307ee0b5cadc9196569e379b4c4026f8205276d' },
+      { name: 'tokens.txt', size: 315894, sha256: 'f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc' },
+    ],
+    arg: (d, lang) => [
+      `--sense-voice-model=${join(d, 'model.int8.onnx')}`,
+      `--tokens=${join(d, 'tokens.txt')}`,
+      `--sense-voice-language=${['zh', 'en', 'ja', 'ko', 'yue'].includes(lang) ? lang : 'auto'}`,
+    ],
+  },
+  {
+    id: 'whisper-tiny',
+    name: 'Whisper tiny',
+    family: 'whisper',
+    languages: WHISPER_LANGS,
+    multilingual: true,
+    note: '99 языков, самая быстрая, точность ниже',
+    repo: HF('csukuangfj/sherpa-onnx-whisper-tiny'),
+    files: [
+      { name: 'tiny-encoder.int8.onnx', size: 12937772, sha256: 'd24fb083ae3b1041fc24e97971d60e280c9342201fbb67b0ab428a8b4a51a434' },
+      { name: 'tiny-decoder.int8.onnx', size: 89855401, sha256: 'd2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925' },
+      { name: 'tiny-tokens.txt', size: 816730, sha256: 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126' },
+    ],
+    arg: whisperArgs('tiny'),
+  },
+  {
+    id: 'whisper-base',
+    name: 'Whisper base',
+    family: 'whisper',
+    languages: WHISPER_LANGS,
+    multilingual: true,
+    note: '99 языков, баланс скорости и точности',
+    repo: HF('csukuangfj/sherpa-onnx-whisper-base'),
+    files: [
+      { name: 'base-encoder.int8.onnx', size: 29120534, sha256: '0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11' },
+      { name: 'base-decoder.int8.onnx', size: 130672026, sha256: '9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d' },
+      { name: 'base-tokens.txt', size: 816730, sha256: 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126' },
+    ],
+    arg: whisperArgs('base'),
+  },
+  {
+    id: 'whisper-small',
+    name: 'Whisper small',
+    family: 'whisper',
+    languages: WHISPER_LANGS,
+    multilingual: true,
+    note: '99 языков, заметно точнее',
+    repo: HF('csukuangfj/sherpa-onnx-whisper-small'),
+    files: [
+      { name: 'small-encoder.int8.onnx', size: 112442483, sha256: '4cbe7b22fa9026b843b60a68640c747de05bafb1a11b57edc0e66c232d9f33a9' },
+      { name: 'small-decoder.int8.onnx', size: 262226114, sha256: 'acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee' },
+      { name: 'small-tokens.txt', size: 816730, sha256: 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126' },
+    ],
+    arg: whisperArgs('small'),
+  },
+  {
+    id: 'paraformer-zh',
+    name: 'Paraformer zh',
+    family: 'paraformer',
+    languages: ['zh', 'en'],
+    note: 'китайский + английский, с пунктуацией',
+    repo: HF('csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14'),
+    files: [
+      { name: 'model.int8.onnx', size: 243371218, sha256: 'f36a0433bcf096bd6d6f11b80a3ac8bed110bdca632fe0d731df8d1a84475945' },
+      { name: 'tokens.txt', size: 75756, sha256: '59aba8873a2ed1e122c25fee421e25f283b63290efbde85c1f01a853d83cb6e6' },
+    ],
+    arg: (d) => [`--paraformer=${join(d, 'model.int8.onnx')}`, `--tokens=${join(d, 'tokens.txt')}`],
+  },
+  {
+    id: 'funasr-nano',
+    name: 'FunASR-nano (Qwen3)',
+    family: 'funasr-nano',
+    languages: ['zh', 'en', 'ja', 'yue', 'ko'],
+    note: 'на базе Qwen3-0.6B, самая точная, но медленнее',
+    repo: HF('csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30'),
+    files: [
+      { name: 'encoder_adaptor.int8.onnx', size: 237792748, sha256: 'f36dea2e30fbc33b5db1d7a7265cc976c5e5586c77b042d5adb1ad27c72db422' },
+      { name: 'llm.int8.onnx', size: 600356593, sha256: 'dfbf9aa3be41bccc257587f151e15c63fbe1b549f2b517f5ccd5bdce3bf4322a' },
+      { name: 'embedding.int8.onnx', size: 155584380, sha256: '95e61cd0c9c3b9543339a4cf973c95c116815e745ccc1e0285cbd81f76d18644' },
+      { name: 'Qwen3-0.6B/tokenizer.json', size: 11422654, sha256: 'aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4' },
+      { name: 'Qwen3-0.6B/vocab.json', size: 2776833, sha256: 'ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910' },
+      { name: 'Qwen3-0.6B/merges.txt', size: 1671853, sha256: '8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5' },
+    ],
+    arg: (d, lang) => [
+      `--funasr-nano-encoder-adaptor=${join(d, 'encoder_adaptor.int8.onnx')}`,
+      `--funasr-nano-llm=${join(d, 'llm.int8.onnx')}`,
+      `--funasr-nano-embedding=${join(d, 'embedding.int8.onnx')}`,
+      `--funasr-nano-tokenizer=${join(d, 'Qwen3-0.6B')}`,
+      ...(lang ? [`--funasr-nano-language=${lang}`] : []),
+    ],
+  },
+];
+
+function whisperArgs(tag) {
+  return (d, lang) => [
+    `--whisper-encoder=${join(d, `${tag}-encoder.int8.onnx`)}`,
+    `--whisper-decoder=${join(d, `${tag}-decoder.int8.onnx`)}`,
+    `--tokens=${join(d, `${tag}-tokens.txt`)}`,
+    ...(lang ? [`--whisper-language=${lang}`] : []),
+    '--whisper-task=transcribe',
+  ];
+}
+
+const DEFAULT_MODEL_ID = 'gigaam-v3';
+const LOCAL_FAMILIES = [
+  { id: 'auto', name: 'определить по файлам' },
+  { id: 'nemo-ctc', name: 'NeMo CTC (GigaAM и др.)' },
+  { id: 'sense-voice', name: 'SenseVoice' },
+  { id: 'whisper', name: 'Whisper' },
+  { id: 'paraformer', name: 'Paraformer' },
+  { id: 'transducer', name: 'Transducer (encoder/decoder/joiner)' },
+  { id: 'telespeech', name: 'TeleSpeech CTC' },
+  { id: 'funasr-nano', name: 'FunASR-nano (Qwen3)' },
+];
+
+function modelById(id) { return MODELS.find((m) => m.id === id) || null; }
+function modelSize(m) { return m.files.reduce((s, f) => s + (f.size || 0), 0); }
 // ffmpeg: закреплённая сборка вместо плавающего `latest` (защита от подмены и
 // невоспроизводимых установок). У BtbN старые autobuild-релизы удаляются, поэтому
 // при 404 пин нужно обновить (или выбрать другую версию в настройках панели).
@@ -37,8 +179,7 @@ function dataRoot() {
 }
 const installedEnginePath = () => join(dataRoot(), 'bin', IS_WIN ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline');
 const installedFfmpegPath = () => join(dataRoot(), 'bin', 'ffmpeg.exe');
-const defaultModelPath = () => join(dataRoot(), 'models', 'gigaam-v3', 'model.int8.onnx');
-const defaultTokensPath = () => join(dataRoot(), 'models', 'gigaam-v3', 'tokens.txt');
+const modelRoot = (id) => join(dataRoot(), 'models', id);
 const PANEL_HTML = join(ROOT, 'dist', 'ui', 'panel.html');
 const settingsPath = () => join(dataRoot(), 'settings.json');
 const installedPath = () => join(dataRoot(), 'installed.json');
@@ -68,7 +209,7 @@ function spawnRun(cmd, args) {
 // Приоритет: settings.json (панель) -> env из ZCode Advanced -> встроенный пин.
 const DEFAULT_SETTINGS = {
   engine: { source: 'auto', localPath: '', version: '' },
-  model: { source: 'auto', localPath: '', tokensPath: '' },
+  model: { source: 'auto', preset: DEFAULT_MODEL_ID, language: '', localPath: '', tokensPath: '', family: 'auto' },
   ffmpeg: { source: 'auto', localPath: '', version: '' },
 };
 const SOURCES = new Set(['auto', 'local', 'version']);
@@ -91,13 +232,17 @@ function readSettings() {
   for (const key of ['engine', 'model', 'ffmpeg']) {
     if (!SOURCES.has(s[key].source)) s[key].source = 'auto';
     if (key === 'model' && s[key].source === 'version') s[key].source = 'auto';
-    const fields = key === 'model' ? ['source', 'localPath', 'tokensPath'] : ['source', 'localPath', 'version'];
+    const fields = key === 'model'
+      ? ['source', 'preset', 'language', 'localPath', 'tokensPath', 'family']
+      : ['source', 'localPath', 'version'];
     for (const f of Object.keys(s[key])) if (!fields.includes(f)) delete s[key][f];
     for (const f of fields) {
       if (typeof s[key][f] !== 'string') s[key][f] = '';
       else s[key][f] = s[key][f].trim();
     }
   }
+  if (!modelById(s.model.preset)) s.model.preset = DEFAULT_MODEL_ID;
+  if (!LOCAL_FAMILIES.some((f) => f.id === s.model.family)) s.model.family = 'auto';
   return s;
 }
 
@@ -326,22 +471,38 @@ async function installEngine(version, opts = {}) {
   return { engine: 'ok', version: asset.version };
 }
 
-async function ensureModelFiles() {
-  mkdirSync(dirname(defaultModelPath()), { recursive: true });
-  const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
-  const okModel = existsSync(defaultModelPath()) && sha(defaultModelPath()) === MODEL_SHA;
-  const okTokens = existsSync(defaultTokensPath()) && sha(defaultTokensPath()) === TOKENS_SHA;
-  if (okModel && okTokens) return { model: 'ok' };
-  if (!okModel) {
-    phase('скачивание модели GigaAM v3 (~214 МБ)');
-    await downloadStream(`${MODEL_REPO}/model.int8.onnx`, defaultModelPath(), MODEL_SHA, progressFn('скачивание модели GigaAM v3 (~214 МБ)'));
+// файл считаем целым по размеру (быстро); хеш считаем только если размер не сошёлся
+// или установку просят принудительно
+function modelFileOk(dest, file, verifyHash) {
+  try {
+    if (statSync(dest).size !== file.size) return false;
+  } catch { return false; }
+  if (!verifyHash) return true;
+  return createHash('sha256').update(readFileSync(dest)).digest('hex') === file.sha256;
+}
+
+async function ensureModelFiles(opts = {}) {
+  const s = effectiveSettings().model;
+  if (s.source === 'local' && s.localPath) {
+    localModelArgs(s.localPath, s.family, s.language); // проверка, что файлы на месте
+    return { model: 'local' };
   }
-  if (!okTokens) {
-    phase('скачивание tokens.txt');
-    await downloadStream(`${MODEL_REPO}/tokens.txt`, defaultTokensPath(), TOKENS_SHA, progressFn('скачивание tokens.txt'));
+  const preset = modelById(s.preset) || modelById(DEFAULT_MODEL_ID);
+  const dir = modelRoot(preset.id);
+  mkdirSync(dir, { recursive: true });
+  let downloaded = 0;
+  for (const f of preset.files) {
+    const dest = join(dir, f.name);
+    if (!opts.force && modelFileOk(dest, f, false)) continue;
+    const title = `скачивание ${preset.name} · ${f.name}`;
+    phase(title);
+    await downloadStream(`${preset.repo}/${f.name.split('/').map(encodeURIComponent).join('/')}`, dest, f.sha256, progressFn(title));
+    downloaded++;
   }
-  writeInstalled({ model: { version: 'gigaam-v3', sha256: MODEL_SHA, installedAt: new Date().toISOString() } });
-  return { model: 'ok' };
+  if (downloaded > 0 || opts.force) {
+    writeInstalled({ model: { id: preset.id, name: preset.name, files: preset.files.length, installedAt: new Date().toISOString() } });
+  }
+  return { model: 'ok', preset: preset.id };
 }
 
 async function installFfmpeg(version, opts = {}) {
@@ -390,7 +551,7 @@ async function doInstall(target, opts = {}) {
   if (target === 'engine' || target === 'all') {
     Object.assign(out, await installEngine(version || effectiveSettings().engine.version, { force }));
   }
-  if (target === 'model' || target === 'all') Object.assign(out, await ensureModelFiles());
+  if (target === 'model' || target === 'all') Object.assign(out, await ensureModelFiles({ force }));
   if (target === 'ffmpeg') {
     const v = version || effectiveSettings().ffmpeg.version;
     Object.assign(out, await installFfmpeg(v, { force }));
@@ -420,7 +581,10 @@ function startJob(target, opts) {
     error: '', done: false, startedAt: Date.now(), finishedAt: 0,
   };
   job = j;
-  installTarget(target, { ...(opts || {}), force: true }, j)
+  // перекачиваем только по явному запросу версии движка/ffmpeg; модель качается,
+  // только если её файлов нет (иначе Install перекачивал бы 200+ МБ зря)
+  const force = target === 'engine' || target === 'ffmpeg';
+  installTarget(target, { ...(opts || {}), force }, j)
     .then((r) => { j.result = r; j.done = true; j.pct = 100; j.phase = 'готово'; j.finishedAt = Date.now(); })
     .catch((e) => { j.error = e.message; j.done = true; j.phase = 'ошибка'; j.finishedAt = Date.now(); });
   return { started: true, target, version: j.version };
@@ -444,19 +608,80 @@ function engineBinary() {
   return installedEnginePath();
 }
 
-function modelPaths() {
-  const s = effectiveSettings().model;
-  if (s.source === 'local' && s.localPath) {
-    const st = statSync(s.localPath);
-    if (st.isDirectory()) {
-      return {
-        model: join(s.localPath, 'model.int8.onnx'),
-        tokens: s.tokensPath || join(s.localPath, 'tokens.txt'),
-      };
-    }
-    return { model: s.localPath, tokens: s.tokensPath || defaultTokensPath() };
+// --- локальная модель: определяем семейство и собираем аргументы ---
+function detectFamily(files) {
+  const has = (re) => files.some((f) => re.test(f));
+  if (has(/joiner[^\\/]*\.onnx$/i)) return 'transducer';
+  if (has(/encoder[^\\/]*\.onnx$/i) && has(/decoder[^\\/]*\.onnx$/i)) return 'whisper';
+  if (has(/encoder_adaptor[^\\/]*\.onnx$/i) && has(/llm[^\\/]*\.onnx$/i)) return 'funasr-nano';
+  return '';
+}
+
+function localModelArgs(p, family, lang) {
+  if (!p) throw new Error('не указан путь к локальной модели');
+  const st = statSync(p);
+  const dir = st.isDirectory() ? p : dirname(p);
+  const files = readdirSync(dir).filter((f) => /\.(onnx|txt)$/i.test(f));
+  const find = (re) => files.find((f) => re.test(f)) || '';
+  const tok = find(/tokens\.txt$/i);
+  const single = () => {
+    const cand = files.filter((f) => /\.onnx$/i.test(f) && !/(encoder|decoder|joiner|embedding|adaptor|llm)/i.test(f));
+    return (cand.find((f) => /int8/i.test(f)) || cand[0] || '');
+  };
+  const fam = family && family !== 'auto' ? family : detectFamily(files);
+  const P = (f) => join(dir, f);
+  const need = (name, val) => { if (!val) throw new Error(`в папке модели нет файла: ${name} (${dir})`); return P(val); };
+
+  switch (fam) {
+    case 'whisper':
+      return [
+        `--whisper-encoder=${need('*encoder*.onnx', find(/encoder[^\\/]*\.onnx$/i))}`,
+        `--whisper-decoder=${need('*decoder*.onnx', find(/decoder[^\\/]*\.onnx$/i))}`,
+        ...(tok ? [`--tokens=${P(tok)}`] : []),
+        ...(lang ? [`--whisper-language=${lang}`] : []),
+        '--whisper-task=transcribe',
+      ];
+    case 'transducer':
+      return [
+        `--encoder=${need('*encoder*.onnx', find(/encoder[^\\/]*\.onnx$/i))}`,
+        `--decoder=${need('*decoder*.onnx', find(/decoder[^\\/]*\.onnx$/i))}`,
+        `--joiner=${need('*joiner*.onnx', find(/joiner[^\\/]*\.onnx$/i))}`,
+        `--tokens=${need('tokens.txt', tok)}`,
+      ];
+    case 'sense-voice':
+      return [
+        `--sense-voice-model=${need('*.onnx', single())}`,
+        `--tokens=${need('tokens.txt', tok)}`,
+        `--sense-voice-language=${['zh', 'en', 'ja', 'ko', 'yue'].includes(lang) ? lang : 'auto'}`,
+      ];
+    case 'paraformer':
+      return [`--paraformer=${need('*.onnx', single())}`, `--tokens=${need('tokens.txt', tok)}`];
+    case 'telespeech':
+      return [`--telespeech-ctc=${need('*.onnx', single())}`, `--tokens=${need('tokens.txt', tok)}`];
+    case 'funasr-nano':
+      return [
+        `--funasr-nano-encoder-adaptor=${need('*encoder_adaptor*.onnx', find(/encoder_adaptor[^\\/]*\.onnx$/i))}`,
+        `--funasr-nano-llm=${need('*llm*.onnx', find(/^llm[^\\/]*\.onnx$/i))}`,
+        `--funasr-nano-embedding=${need('*embedding*.onnx', find(/embedding[^\\/]*\.onnx$/i))}`,
+        `--funasr-nano-tokenizer=${dir}`,
+        ...(lang ? [`--funasr-nano-language=${lang}`] : []),
+      ];
+    case 'nemo-ctc':
+      return [`--nemo-ctc-model=${need('*.onnx', single())}`, `--tokens=${need('tokens.txt', tok)}`];
+    default:
+      throw new Error('не удалось определить тип модели по файлам — выберите семейство вручную (nemo-ctc / sense-voice / whisper / paraformer / transducer)');
   }
-  return { model: defaultModelPath(), tokens: defaultTokensPath() };
+}
+
+// аргументы sherpa-onnx для выбранной модели (пресет или локальная папка)
+function modelArgs() {
+  const s = effectiveSettings().model;
+  if (s.source === 'local' && s.localPath) return localModelArgs(s.localPath, s.family, s.language);
+  const preset = modelById(s.preset) || modelById(DEFAULT_MODEL_ID);
+  const dir = modelRoot(preset.id);
+  const missing = preset.files.filter((f) => !existsSync(join(dir, f.name)));
+  if (missing.length) throw new Error(`модель ${preset.name} не установлена — откройте Voice → Settings и нажмите Install`);
+  return preset.arg(dir, s.language || '');
 }
 
 // ================= установка/проверка =================
@@ -483,7 +708,16 @@ async function setup() {
 function tidy(text) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
-  let t = clean.charAt(0).toUpperCase() + clean.slice(1);
+  // CJK: заглавных букв нет, точка — «。»
+  if (/[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff]/.test(clean)) {
+    return /[。！？…!?]$/.test(clean) ? clean : clean + '。';
+  }
+  // некоторые модели (SenseVoice) отдают английский КАПСОМ — приводим к обычному виду
+  let base = clean;
+  if (clean.length > 12 && clean === clean.toUpperCase() && /[A-Z]{3,}/.test(clean)) {
+    base = clean.toLowerCase();
+  }
+  let t = base.charAt(0).toUpperCase() + base.slice(1);
   if (!/[.!?…]$/.test(t)) t += '.';
   return t;
 }
@@ -507,14 +741,10 @@ async function transcribeFile(wav) {
   if (!existsSync(wav)) throw new Error(`file not found: ${wav}`);
   const engine = engineBinary();
   if (!existsSync(engine)) throw new Error('engine is not installed - run voice_setup');
-  const mp = modelPaths();
-  if (!existsSync(mp.model)) throw new Error(`модель не найдена: ${mp.model} (проверьте настройки модели)`);
-  if (!existsSync(mp.tokens)) throw new Error(`tokens.txt не найден: ${mp.tokens} (проверьте настройки модели)`);
+  const args = modelArgs();
   const input = safeInputPath(wav);
   try {
-    const { out } = await spawnRun(engine, [
-      `--nemo-ctc-model=${mp.model}`, `--tokens=${mp.tokens}`, '--num-threads=2', input.path,
-    ]);
+    const { out } = await spawnRun(engine, [...args, '--num-threads=2', input.path]);
     const parsed = JSON.parse(out.trim());
     return { text: tidy(parsed.text) };
   } finally {
@@ -588,6 +818,8 @@ const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 async function recordStart() {
   if (rec) return { already: true, startedAt: rec.startedAt };
   if (!IS_WIN) throw new Error('server-side recording is supported on Windows (ffmpeg dshow)');
+  // модель проверяем ДО записи: иначе пользователь наговорит минуту и получит ошибку
+  modelArgs();
   const ffmpeg = await ensureFfmpeg();
   const dir = join(dataRoot(), 'recordings');
   mkdirSync(dir, { recursive: true });
@@ -757,12 +989,25 @@ async function statusSnapshot() {
   } catch (e) { engineState = 'error: ' + e.message; }
 
   let modelState = 'missing (voice_setup)';
-  let mp = { model: defaultModelPath(), tokens: defaultTokensPath() };
+  const preset = modelById(s.model.preset) || modelById(DEFAULT_MODEL_ID);
+  let modelInfo = {
+    preset: preset.id,
+    name: preset.name,
+    languages: preset.languages,
+    family: preset.family,
+    language: s.model.language || 'auto',
+    dir: modelRoot(preset.id),
+  };
   try {
-    mp = modelPaths();
-    modelState = existsSync(mp.model) && existsSync(mp.tokens)
-      ? (s.model.source === 'local' ? 'local' : 'ok')
-      : 'missing';
+    if (s.model.source === 'local' && s.model.localPath) {
+      modelArgs(); // проверяет, что файлы на месте и семейство определяется
+      modelInfo = { ...modelInfo, preset: 'local', name: 'локальная модель', family: s.model.family, dir: s.model.localPath };
+      modelState = 'local';
+    } else {
+      const missing = preset.files.filter((f) => !existsSync(join(modelRoot(preset.id), f.name)));
+      modelState = missing.length ? 'missing' : 'ok';
+      modelInfo.missing = missing.length;
+    }
   } catch (e) { modelState = 'error: ' + e.message; }
 
   let ffmpegPath = '';
@@ -779,10 +1024,11 @@ async function statusSnapshot() {
     engine: engineState,
     model: modelState,
     ffmpeg: ffmpegState,
-    paths: { engine: enginePath, model: mp.model, tokens: mp.tokens, ffmpeg: ffmpegPath },
+    modelInfo,
+    paths: { engine: enginePath, model: modelInfo.dir, ffmpeg: ffmpegPath },
     sources: { engine: s.engine, model: s.model, ffmpeg: s.ffmpeg },
     installed,
-    builtin: { engine: SHERPA_VERSION, ffmpeg: FFMPEG_TAG, model: 'gigaam-v3' },
+    builtin: { engine: SHERPA_VERSION, ffmpeg: FFMPEG_TAG, model: DEFAULT_MODEL_ID },
   };
 }
 
@@ -798,10 +1044,20 @@ function validateSettings(patch) {
       if (key === 'model' && p.source === 'version') return { error: 'model.source: для модели допустимо auto или local' };
       next[key].source = p.source;
     }
-    for (const f of ['localPath', 'version', 'tokensPath']) {
+    for (const f of ['localPath', 'version', 'tokensPath', 'preset', 'language', 'family']) {
       if (p[f] == null) continue;
       if (typeof p[f] !== 'string') return { error: `${key}.${f}: ожидается строка` };
       next[key][f] = p[f].trim();
+    }
+  }
+  if (!modelById(next.model.preset)) return { error: `model.preset: неизвестная модель «${next.model.preset}»` };
+  if (!LOCAL_FAMILIES.some((f) => f.id === next.model.family)) return { error: 'model.family: неизвестное семейство' };
+  if (next.model.language === 'auto') next.model.language = ''; // «auto» = определять по модели
+  if (next.model.language && !/^[a-z]{2,3}$/.test(next.model.language)) return { error: 'model.language: ожидается код языка (ru, en, zh, …)' };
+  if (next.model.language && next.model.preset && !String(next.model.preset).startsWith('local')) {
+    const preset = modelById(next.model.preset);
+    if (preset && !preset.languages.includes(next.model.language)) {
+      return { error: `model.language: модель ${preset.name} не поддерживает «${next.model.language}» (доступно: ${preset.languages.join(', ')})` };
     }
   }
   for (const key of ['engine', 'ffmpeg']) {
@@ -819,6 +1075,8 @@ function validateSettings(patch) {
     const st = statSync(next.model.localPath);
     if (!st.isDirectory() && !/\.onnx$/i.test(next.model.localPath)) return { error: 'model.localPath: ожидается .onnx файл или каталог с моделью' };
     if (next.model.tokensPath && !existsSync(next.model.tokensPath)) return { error: `model.tokensPath: путь не существует — ${next.model.tokensPath}` };
+    try { localModelArgs(next.model.localPath, next.model.family, next.model.language); }
+    catch (e) { return { error: `model.localPath: ${e.message}` }; }
   }
   if (next.model.source === 'local' && !next.model.localPath) warnings.push('model: выбран локальный источник, но путь пуст — будет использована скачанная модель');
   if (next.ffmpeg.source === 'local' && next.ffmpeg.localPath) {
@@ -832,7 +1090,7 @@ function validateSettings(patch) {
 const TOOLS = [
   {
     name: 'voice_setup',
-    description: 'Install/repair zcode-voice: download the sherpa-onnx engine and the GigaAM v3 model (~224 MB, once), plus ffmpeg if missing. After setup the Voice panel is ready to record.',
+    description: 'Install/repair zcode-voice: download the sherpa-onnx engine and the selected ASR model (default GigaAM v3, ~224 MB, once), plus ffmpeg if missing. After setup the Voice panel is ready to record.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -877,15 +1135,20 @@ const TOOLS = [
   },
   {
     name: 'voice_settings_set',
-    description: 'Save settings from the Voice panel. Accepts {engine:{source,localPath,version}, model:{source,localPath,tokensPath}, ffmpeg:{source,localPath,version}}; source = auto | local | version. Returns validation errors without saving.',
+    description: 'Save settings from the Voice panel. Accepts {engine:{source,localPath,version}, model:{source,preset,language,localPath,tokensPath,family}, ffmpeg:{source,localPath,version}}; source = auto | local (| version for engine/ffmpeg). model.preset is a model id from voice_models. Returns validation errors without saving.',
     inputSchema: {
       type: 'object',
       properties: {
         engine: { type: 'object', properties: { source: { type: 'string' }, localPath: { type: 'string' }, version: { type: 'string' } } },
-        model: { type: 'object', properties: { source: { type: 'string' }, localPath: { type: 'string' }, tokensPath: { type: 'string' } } },
+        model: { type: 'object', properties: { source: { type: 'string' }, preset: { type: 'string' }, language: { type: 'string' }, localPath: { type: 'string' }, tokensPath: { type: 'string' }, family: { type: 'string' } } },
         ffmpeg: { type: 'object', properties: { source: { type: 'string' }, localPath: { type: 'string' }, version: { type: 'string' } } },
       },
     },
+  },
+  {
+    name: 'voice_models',
+    description: 'List built-in ASR models (id, name, languages, family, size, note) and supported local families. Voice panel service tool.',
+    inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'voice_versions',
@@ -921,9 +1184,24 @@ async function callTool(name, args) {
     return { logged: true };
   }
   if (name === 'voice_status') return statusSnapshot();
+  if (name === 'voice_models') {
+    return {
+      models: MODELS.map((m) => ({
+        id: m.id,
+        name: m.name,
+        family: m.family,
+        languages: m.languages,
+        multilingual: Boolean(m.multilingual),
+        note: m.note,
+        size: modelSize(m),
+      })),
+      families: LOCAL_FAMILIES,
+      defaultId: DEFAULT_MODEL_ID,
+    };
+  }
   if (name === 'voice_settings_get') {
     const snap = await statusSnapshot();
-    return { settings: readSettings(), effective: snap.sources, resolved: snap.paths, installed: snap.installed, builtin: snap.builtin, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg }, settingsPath: snap.settingsPath };
+    return { settings: readSettings(), effective: snap.sources, resolved: snap.paths, installed: snap.installed, builtin: snap.builtin, modelInfo: snap.modelInfo, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg }, settingsPath: snap.settingsPath };
   }
   if (name === 'voice_settings_set') {
     const v = validateSettings(args || {});
@@ -931,7 +1209,7 @@ async function callTool(name, args) {
     writeSettings(v.next);
     micDevice = null;
     const snap = await statusSnapshot();
-    return { ok: true, warnings: v.warnings || [], settings: v.next, resolved: snap.paths, installed: snap.installed, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg } };
+    return { ok: true, warnings: v.warnings || [], settings: v.next, resolved: snap.paths, installed: snap.installed, modelInfo: snap.modelInfo, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg } };
   }
   if (name === 'voice_versions') {
     const target = String((args && args.target) || '').trim();
@@ -1012,11 +1290,11 @@ process.on('disconnect', () => process.exit(0));
 // если выбраны локальные пути и всё уже на месте
 (async () => {
   try {
+    // на старте молча доставляем только движок (~20 МБ). Модель (99–960 МБ) —
+    // только по явной команде Install/voice_setup, чтобы не качать в фоне без спроса
     const s = effectiveSettings();
     const needEngine = s.engine.source !== 'local' && !existsSync(installedEnginePath());
-    const mp = modelPaths();
-    const needModel = !(existsSync(mp.model) && existsSync(mp.tokens));
-    if (needEngine || needModel) await setup();
+    if (needEngine) await setup();
   } catch (e) {
     try { writeFileSync(join(dataRoot(), 'server.log'), new Date().toISOString() + ' setup: ' + e.message + '\n', { flag: 'a' }); } catch { }
   }

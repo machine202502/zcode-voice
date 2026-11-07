@@ -351,12 +351,62 @@ chatBtn.addEventListener('click', async () => {
 // ============ настройки ============
 const SECTIONS = [
   { key: 'engine', title: 'Engine · sherpa-onnx', pathLabel: 'Путь к sherpa-onnx-offline.exe или его каталогу', kind: 'engine' },
-  { key: 'model', title: 'Model · GigaAM v3 (ONNX)', pathLabel: 'Путь к .onnx или каталогу с моделью', kind: 'model' },
+  { key: 'model', title: 'Model · распознавание (ONNX)', pathLabel: 'Путь к каталогу с моделью или к .onnx', kind: 'model' },
   { key: 'ffmpeg', title: 'ffmpeg', pathLabel: 'Путь к ffmpeg.exe', kind: 'ffmpeg' },
 ];
 let snap = null;
+let CATALOG = null;   // { models: [...], families: [...] }
 let jobTimer = null;
 let msgTimer = null;
+
+function fmtSize(n) {
+  if (!n) return '';
+  return n >= 1048576 ? (n / 1048576).toFixed(0) + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
+}
+
+function modelLabel(m) {
+  const langs = m.languages.length > 3 ? m.languages.slice(0, 3).join('/') + '+' : m.languages.join('/');
+  return `${m.name} — ${langs} · ${fmtSize(m.size)}`;
+}
+
+function currentPreset() {
+  if (!CATALOG) return null;
+  const id = $('model-preset').value;
+  return CATALOG.models.find((m) => m.id === id) || null;
+}
+
+function applyCatalog() {
+  if (!CATALOG) return;
+  const sel = $('model-preset');
+  sel.innerHTML = '';
+  for (const m of CATALOG.models) sel.appendChild(el('option', { value: m.id }, modelLabel(m)));
+  const fam = $('model-family');
+  fam.innerHTML = '';
+  for (const f of CATALOG.families || []) fam.appendChild(el('option', { value: f.id }, f.name));
+  syncLangOptions();
+}
+
+function syncLangOptions() {
+  const m = currentPreset();
+  const sel = $('model-language');
+  const keep = sel.value;
+  sel.innerHTML = '';
+  sel.appendChild(el('option', { value: '' }, 'auto'));
+  for (const l of (m ? m.languages : [])) sel.appendChild(el('option', { value: l }, l));
+  if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  const hint = $('model-hint');
+  if (m) hint.textContent = `${m.note || ''} · ${fmtSize(m.size)}` + (m.multilingual ? ' · многоязычная' : '');
+}
+
+async function ensureCatalog() {
+  if (CATALOG) return CATALOG;
+  try {
+    CATALOG = extract(await callTool('voice_models', {}));
+    if (!CATALOG || !CATALOG.models) CATALOG = null;
+  } catch { CATALOG = null; }
+  if (CATALOG) applyCatalog();
+  return CATALOG;
+}
 
 function el(tag, attrs, html) {
   const n = document.createElement(tag);
@@ -391,23 +441,48 @@ function buildSections() {
     srcField.appendChild(sel);
     box.appendChild(srcField);
 
-    const localField = el('div', { class: 'field', id: `localbox-${s.key}` });
-    localField.appendChild(el('label', null, s.pathLabel));
-    localField.appendChild(el('input', { type: 'text', id: `path-${s.key}`, placeholder: s.kind === 'ffmpeg' ? 'C:\\ffmpeg\\bin\\ffmpeg.exe' : 'C:\\sherpa-onnx' }));
-    box.appendChild(localField);
-
     if (s.kind === 'model') {
+      // выбор модели: пресет + язык (+ размер/описание)
+      const modelBox = el('div', { class: 'field', id: 'modelbox' });
+      modelBox.appendChild(el('label', null, 'Модель'));
+      const presetSel = el('select', { id: 'model-preset' });
+      presetSel.addEventListener('change', syncLangOptions);
+      modelBox.appendChild(presetSel);
+      modelBox.appendChild(el('div', { class: 'hint', id: 'model-hint' }));
+      box.appendChild(modelBox);
+
+      const langBox = el('div', { class: 'field', id: 'langbox' });
+      langBox.appendChild(el('label', null, 'Язык распознавания'));
+      langBox.appendChild(el('select', { id: 'model-language' }));
+      langBox.appendChild(el('div', { class: 'hint' }, 'auto — язык по модели (Whisper определяет сам)'));
+      box.appendChild(langBox);
+
+      const instRow = el('div', { class: 'mini', id: 'modelinstall' });
+      const instBtn = el('button', { type: 'button' }, 'Install model');
+      instBtn.addEventListener('click', async () => { if (await saveSettings()) install('model', ''); });
+      instRow.appendChild(instBtn);
+      box.appendChild(instRow);
+
+      const localField = el('div', { class: 'field', id: `localbox-${s.key}` });
+      localField.appendChild(el('label', null, s.pathLabel));
+      localField.appendChild(el('input', { type: 'text', id: `path-${s.key}`, placeholder: 'C:\\models\\whisper-small' }));
+      box.appendChild(localField);
+
+      const famBox = el('div', { class: 'field', id: `fambox-${s.key}` });
+      famBox.appendChild(el('label', null, 'Тип модели'));
+      famBox.appendChild(el('select', { id: 'model-family' }));
+      famBox.appendChild(el('div', { class: 'hint' }, 'auto — определить по именам файлов (encoder/decoder/joiner)'));
+      box.appendChild(famBox);
+
       const tok = el('div', { class: 'field', id: `tokbox-${s.key}` });
       tok.appendChild(el('label', null, 'tokens.txt (необязательно, по умолчанию рядом с моделью)'));
       tok.appendChild(el('input', { type: 'text', id: 'path-tokens', placeholder: 'C:\\models\\tokens.txt' }));
       box.appendChild(tok);
-
-      const mini = el('div', { class: 'mini' });
-      const instBtn = el('button', { type: 'button' }, 'Install engine + model');
-      instBtn.addEventListener('click', () => install('all', ''));
-      mini.appendChild(instBtn);
-      box.appendChild(mini);
     } else {
+      const localField = el('div', { class: 'field', id: `localbox-${s.key}` });
+      localField.appendChild(el('label', null, s.pathLabel));
+      localField.appendChild(el('input', { type: 'text', id: `path-${s.key}`, placeholder: s.kind === 'ffmpeg' ? 'C:\\ffmpeg\\bin\\ffmpeg.exe' : 'C:\\sherpa-onnx' }));
+      box.appendChild(localField);
       const verField = el('div', { class: 'field', id: `verbox-${s.key}` });
       verField.appendChild(el('label', null, 'Версия (пусто = встроенный пин)'));
       const mini = el('div', { class: 'mini' });
@@ -426,14 +501,20 @@ function buildSections() {
     }
     host.appendChild(box);
   }
+  syncVisibility();
 }
 
 function syncVisibility() {
   for (const s of SECTIONS) {
     const src = $(`src-${s.key}`).value;
-    $(`localbox-${s.key}`).style.display = src === 'local' ? '' : 'none';
+    const local = src === 'local';
+    $(`localbox-${s.key}`).style.display = local ? '' : 'none';
     if (s.kind === 'model') {
-      $('tokbox-model').style.display = src === 'local' ? '' : 'none';
+      $('tokbox-model').style.display = local ? '' : 'none';
+      $('fambox-model').style.display = local ? '' : 'none';
+      $('modelbox').style.display = local ? 'none' : '';
+      $('langbox').style.display = local ? 'none' : '';
+      $('modelinstall').style.display = local ? 'none' : '';
     } else {
       $(`verbox-${s.key}`).style.display = src === 'version' ? '' : 'none';
     }
@@ -458,7 +539,13 @@ function tagFor(key, data) {
   if (!st) { tag.textContent = ''; return; }
   if (/error/i.test(st)) { tag.textContent = 'ошибка'; tag.classList.add('err'); return; }
   if (/missing/i.test(st)) { tag.textContent = 'не установлено'; tag.classList.add('warn'); return; }
-  if (st === 'local') { tag.textContent = 'локальный'; tag.classList.add('ok'); return; }
+  if (st === 'local') { tag.textContent = 'локальная'; tag.classList.add('ok'); return; }
+  if (key === 'model') {
+    const info = data.modelInfo || {};
+    tag.textContent = 'готово' + (info.name ? ' · ' + info.name : '');
+    tag.classList.add('ok');
+    return;
+  }
   tag.textContent = 'готово' + ver; tag.classList.add('ok');
 }
 
@@ -474,6 +561,20 @@ function renderSettings(data) {
     if (sec.kind === 'model') {
       const t = $('path-tokens');
       if (t) t.value = v.tokensPath || '';
+      if (CATALOG) {
+        const preset = data.modelInfo && data.modelInfo.preset && data.modelInfo.preset !== 'local'
+          ? data.modelInfo.preset : v.preset;
+        const psel = $('model-preset');
+        if (preset && [...psel.options].some((o) => o.value === preset)) psel.value = preset;
+        syncLangOptions();
+        const lsel = $('model-language');
+        if (v.language) {
+          if (![...lsel.options].some((o) => o.value === v.language)) lsel.appendChild(el('option', { value: v.language }, v.language));
+          lsel.value = v.language;
+        } else lsel.value = '';
+        const fsel = $('model-family');
+        if (v.family && [...fsel.options].some((o) => o.value === v.family)) fsel.value = v.family;
+      }
     } else {
       const ver = $(`ver-${sec.key}`);
       if (ver) {
@@ -493,6 +594,7 @@ function renderSettings(data) {
 
 async function loadSettings() {
   try {
+    await ensureCatalog();
     const d = extract(await callTool('voice_settings_get', {}));
     renderSettings(d);
     const j = extract(await callTool('voice_install_status', {}));
@@ -579,8 +681,12 @@ async function saveSettings() {
   for (const sec of SECTIONS) {
     patch[sec.key] = { source: $(`src-${sec.key}`).value };
     if (sec.kind === 'model') {
+      const preset = $('model-preset').value || (snap && snap.settings && snap.settings.model.preset) || '';
+      patch[sec.key].preset = preset;
+      patch[sec.key].language = $('model-language').value;
       patch[sec.key].localPath = $('path-model').value;
       patch[sec.key].tokensPath = $('path-tokens').value;
+      patch[sec.key].family = $('model-family').value || 'auto';
     } else {
       patch[sec.key].localPath = $(`path-${sec.key}`).value;
       patch[sec.key].version = $(`ver-${sec.key}`).value;
@@ -589,12 +695,14 @@ async function saveSettings() {
   $('saveBtn').disabled = true;
   try {
     const d = extract(await callTool('voice_settings_set', patch));
-    if (d.ok === false) { setMsg('✗ ' + d.error, 'err'); return; }
-    renderSettings({ ...(snap || {}), ...d, settings: d.settings, resolved: d.resolved, state: d.state });
+    if (d.ok === false) { setMsg('✗ ' + d.error, 'err'); return false; }
+    renderSettings({ ...(snap || {}), ...d, settings: d.settings, resolved: d.resolved, state: d.state, modelInfo: (snap && snap.modelInfo) });
     const w = (d.warnings || []).join('; ');
-    setMsg(w ? 'Сохранено. ' + w : 'Сохранено', w ? 'ok' : 'ok');
+    setMsg(w ? 'Сохранено. ' + w : 'Сохранено', 'ok');
+    return true;
   } catch (e) {
     setMsg('✗ ' + e.message, 'err');
+    return false;
   } finally {
     $('saveBtn').disabled = false;
   }

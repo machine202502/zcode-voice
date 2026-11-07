@@ -1,8 +1,20 @@
 # zcode-voice
 
-Voice input plugin for [ZCode](https://z.ai): a dictation panel and a `/voice` command. Speak in Russian → get text → send it straight to the chat.
+Voice input plugin for [ZCode](https://z.ai): a dictation panel and a `/voice` command. Speak → get text → send it straight to the chat.
 
-Recognition is **fully local and offline** — the open SOTA model for Russian speech [GigaAM v3 CTC](https://github.com/salute-developers/GigaAM) (Sber, December 2025) via [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) on CPU. No GPU, no internet, no cloud APIs.
+Recognition is **fully local and offline** via [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) on CPU. No GPU, no internet, no cloud APIs.
+
+Works with several ONNX model families and languages — **Russian, English, Chinese** and more:
+
+| Model | Languages | Size | Note |
+|---|---|---|---|
+| [GigaAM v3](https://github.com/salute-developers/GigaAM) | ru | ~214 MB | best Russian accuracy (default) |
+| SenseVoice Small | zh, en, ja, ko, yue | ~226 MB | fastest for Chinese, auto language |
+| Whisper tiny / base / small | 99 languages (en, ru, zh, …) | ~99 / 153 / 358 MB | multilingual, auto-detect |
+| Paraformer zh | zh, en | ~232 MB | Chinese with punctuation |
+| FunASR-nano (Qwen3) | zh, en, ja, ko, yue | ~1 GB | Qwen3-0.6B based, most accurate, slower |
+
+Any other ONNX model supported by `sherpa-onnx-offline` can be pointed to as a local folder (NeMo CTC, SenseVoice, Whisper, Paraformer, Transducer, TeleSpeech, FunASR-nano).
 
 ## Features
 
@@ -30,11 +42,13 @@ Everything is configured in the panel itself: **Voice panel → ⚙ Settings**. 
 | **Local build** | you point to your own files; nothing is downloaded, the plugin only checks they work |
 | **Specific version** | pick a version from the list → **Install**; the plugin resolves the asset and its SHA-256 from GitHub and downloads it |
 
-| Component | Local path to give | Version list |
+| Component | Local path to give | Picker |
 |---|---|---|
 | Engine (`sherpa-onnx`) | `sherpa-onnx-offline.exe` or its folder | ✔ every release with `win-x64-shared-MD-Release` |
-| Model (`GigaAM v3`) | `model.int8.onnx` or a folder with model + `tokens.txt` | — (single model) |
+| Model (ASR) | a folder with the model files (+ language and family) | ✔ the built-in model list above |
 | `ffmpeg` | `ffmpeg.exe` (must support dshow) | ✔ every BtbN `win64-gpl` build |
+
+For a local model, pick its **type** if the file names do not make it obvious: `nemo-ctc`, `sense-voice`, `whisper`, `paraformer`, `transducer`, `telespeech`, `funasr-nano`. `whisper` and `transducer` are detected automatically from `encoder`/`decoder`/`joiner` in the file names.
 
 Installs run in the background: the panel shows phase and `MB / MB (%)`. Every download is hashed while streaming and rejected on mismatch — a version is never "close enough". The list of versions is cached for 6 hours; `↻` refreshes it.
 
@@ -63,8 +77,8 @@ If you already have ffmpeg with dshow (e.g. `winget install Gyan.FFmpeg`), set `
 
 - Recording: Windows — ffmpeg dshow (16 kHz mono WAV, streamed to disk per packet so short takes are never lost)
 - End of phrase: adaptive threshold — the background level is calibrated during the first 1.5 s; speech must exceed it, then 1.5 s of silence finishes the take
-- Recognition: `sherpa-onnx-offline`, GigaAM v3 int8, ~0.2× audio duration on CPU
-- Minimal punctuation: a capital letter and a period (the model emits bare text)
+- Recognition: `sherpa-onnx-offline` with the selected ONNX model (int8), CPU only
+- Punctuation: a capital letter and a period for Latin/Cyrillic, `。` for CJK (raw models emit bare text)
 
 ## Privacy
 
@@ -73,22 +87,39 @@ Audio stays on your machine (`recordings/` inside the plugin data directory). Re
 ## Credits
 
 - Reference architecture: [machine202502/dsh-voice-ext](https://github.com/machine202502/dsh-voice-ext) (GigaAM v3 CTC + sherpa-onnx, MIT)
-- Model: [salute-developers/GigaAM](https://github.com/salute-developers/GigaAM), ONNX conversion [csukuangfj/sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16)
 - Engine: [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0)
+- Models (ONNX conversions by [csukuangfj](https://huggingface.co/csukuangfj)):
+  [GigaAM v3](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16) ·
+  [SenseVoice](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09) ·
+  [Whisper](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small) ·
+  [Paraformer](https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14) ·
+  [FunASR-nano](https://huggingface.co/csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30)
 
 ## License
 
 [MIT](./LICENSE) © 2026 machine202502.
 
-Third-party components are downloaded at first run and keep their own licenses: sherpa-onnx (Apache-2.0), GigaAM v3 model (MIT), and the ffmpeg build — GPL-licensed binaries from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), fetched from a pinned release tag and verified against a SHA-256 hash. If you already have ffmpeg with dshow support on `PATH`, the plugin uses yours and downloads nothing.
+Third-party components are downloaded at first run and keep their own licenses: sherpa-onnx (Apache-2.0); the ASR models — GigaAM (MIT), Whisper (MIT), SenseVoice, Paraformer and FunASR-nano (Apache-2.0); and the ffmpeg build — GPL-licensed binaries from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), fetched from a pinned release tag and verified against a SHA-256 hash. If you already have ffmpeg with dshow support on `PATH`, the plugin uses yours and downloads nothing.
 
 ---
 
 ## 🇷🇺 Русский
 
-Голосовой ввод для ZCode: панель диктовки и команда `/voice`. Говоришь по-русски → получаешь текст → отправляешь прямо в чат.
+Голосовой ввод для ZCode: панель диктовки и команда `/voice`. Говоришь → получаешь текст → отправляешь прямо в чат.
 
-Распознавание **полностью локальное и офлайн** — открытая SOTA-модель для русской речи [GigaAM v3 CTC](https://github.com/salute-developers/GigaAM) (Сбер, декабрь 2025) через [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) на CPU. Без GPU, без интернета, без облачных API.
+Распознавание **полностью локальное и офлайн** через [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) на CPU. Без GPU, без интернета, без облачных API.
+
+Поддерживаются несколько семейств ONNX-моделей и языков — **русский, английский, китайский** и другие:
+
+| Модель | Языки | Размер | Особенность |
+|---|---|---|---|
+| [GigaAM v3](https://github.com/salute-developers/GigaAM) | ru | ~214 МБ | лучшая точность для русского (по умолчанию) |
+| SenseVoice Small | zh, en, ja, ko, yue | ~226 МБ | самая быстрая для китайского, язык auto |
+| Whisper tiny / base / small | 99 языков (en, ru, zh, …) | ~99 / 153 / 358 МБ | многоязычная, определяет язык сама |
+| Paraformer zh | zh, en | ~232 МБ | китайский с пунктуацией |
+| FunASR-nano (Qwen3) | zh, en, ja, ko, yue | ~1 ГБ | на базе Qwen3-0.6B, точнее всех, медленнее |
+
+Любую другую ONNX-модель, которую понимает `sherpa-onnx-offline`, можно подключить как локальную папку (NeMo CTC, SenseVoice, Whisper, Paraformer, Transducer, TeleSpeech, FunASR-nano).
 
 **Возможности:** панель Voice с живой индикацией уровня и цветным прогрессом; кнопка «To chat» отправляет текст сообщением в чат; команда `/voice` — диктовка без рук прямо в чат с автостановкой по тишине; адаптивный порог шума; аудио не покидает машину.
 
@@ -100,10 +131,10 @@ Third-party components are downloaded at first run and keep their own licenses: 
 
 **Как пользоваться:** панель — «Record» → говорите → пауза → правьте → «To chat» или «Copy»; либо `/voice` → говорите → пауза → текст сам встанет вашим сообщением; расшифровать WAV или продиагностировать — просто попросите агента (инструменты `voice_transcribe` и `voice_status`).
 
-**Настройки — прямо в панели:** вкладка **⚙ Settings**. Для каждого компонента (движок sherpa-onnx, модель GigaAM v3, ffmpeg) можно выбрать:
+**Настройки — прямо в панели:** вкладка **⚙ Settings**. Для каждого компонента (движок sherpa-onnx, модель распознавания, ffmpeg) можно выбрать:
 
-- **Auto** — плагин скачивает свою закреплённую сборку с проверкой SHA-256;
-- **Локальная сборка** — путь к своим файлам (`sherpa-onnx-offline.exe` или папке, `model.int8.onnx` или папке с моделью, `ffmpeg.exe`); ничего не скачивается, плагин только проверяет работоспособность;
+- **Auto** — плагин скачивает выбранную модель/сборку с проверкой SHA-256 (у модели можно выбрать язык распознавания);
+- **Локальная сборка** — путь к своим файлам (`sherpa-onnx-offline.exe` или папке, папке с моделью, `ffmpeg.exe`); ничего не скачивается, плагин только проверяет работоспособность. Для локальной модели при неочевидных именах файлов укажите тип: nemo-ctc / sense-voice / whisper / paraformer / transducer / telespeech / funasr-nano (whisper и transducer определяются сами);
 - **Конкретная версия** — список версий с GitHub, кнопка **Install**: плагин сам находит нужный ассет и его SHA-256 и качает с прогрессом. Подмена хеша отменяет установку.
 
 Настройки хранятся в `<каталог данных>\settings.json` (Windows: `%LOCALAPPDATA%\zcode-voice`) и имеют приоритет над полями в **Advanced** (`engine_path`, `model_path`, `ffmpeg_path`) — те оставлены для headless-сценариев.
