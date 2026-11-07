@@ -1,6 +1,7 @@
 {
   "name": "zcode-voice",
-  "version": "1.0.1",
+  "version": "1.0.2",
+  "license": "MIT",
   "commands": "./commands",
   "description": "Голосовой ввод ZCode: панель Voice (App plugins). Запись ведёт серверная часть плагина (ffmpeg), панель показывает прогресс и редактируемый текст; повторные записи дописываются. Офлайн-распознавание GigaAM v3.",
   "author": {

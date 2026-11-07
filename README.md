@@ -46,6 +46,12 @@ Audio stays on your machine (`recordings/` inside the plugin data directory). Re
 - Model: [salute-developers/GigaAM](https://github.com/salute-developers/GigaAM), ONNX conversion [csukuangfj/sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16)
 - Engine: [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0)
 
+## License
+
+[MIT](./LICENSE) © 2026 machine202502.
+
+Third-party components are downloaded at first run and keep their own licenses: sherpa-onnx (Apache-2.0), GigaAM v3 model (MIT), and the ffmpeg build — GPL-licensed binaries from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), fetched from a pinned release tag and verified against a SHA-256 hash. If you already have ffmpeg with dshow support on `PATH`, the plugin uses yours and downloads nothing.
+
 ---
 
 ## 🇷🇺 Русский

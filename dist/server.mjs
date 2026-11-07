@@ -12,9 +12,18 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const IS_WIN = process.platform === 'win32';
 const SHERPA_VERSION = '1.13.8';
 const SHERPA_URL = `https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VERSION}/sherpa-onnx-v${SHERPA_VERSION}-win-x64-shared-MD-Release.tar.bz2`;
+const SHERPA_SHA = '3e971a04b2e0ba4dfa53d381a006367ce8c9f5f09b4ae00043e9845c2baded22';
 const MODEL_REPO = 'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16/resolve/main';
 const MODEL_SHA = 'f86ebfa0429ced91be6054fc344827e9c6c2572f3c318416cd974b06f66437ec';
-const FFMPEG_URL = 'https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip';
+const TOKENS_SHA = '17cc514451bcceac9c280068c71502f8448f99e9fb1456b8d0761651fd0392f2';
+// ffmpeg: закреплённая сборка вместо плавающего `latest` (защита от подмены и
+// невоспроизводимых установок). У BtbN старые autobuild-релизы удаляются, поэтому
+// при 404 этот пин нужно обновить на актуальный тег+ассет+хеш.
+const FFMPEG_TAG = 'autobuild-2026-11-07-12-47';
+const FFMPEG_ASSET = 'ffmpeg-N-128560-g967f0ffb10-win64-gpl.zip';
+const FFMPEG_SHA = 'a0dfabeda2b42971e40f8deb9c47e006ba1cf68c31ff7827a542a2062c815da1';
+const FFMPEG_URL = `https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_TAG}/${FFMPEG_ASSET}`;
+const FFMPEG_HINT = 'Установите ffmpeg вручную (winget install --id Gyan.FFmpeg) — плагин подхватит его из PATH.';
 const MAX_RECORD_SEC = 180;
 
 function dataRoot() {
@@ -63,7 +72,7 @@ async function ensureEngine() {
   const archive = join(dataRoot(), 'sherpa.tar.bz2');
   const extract = join(dataRoot(), '.extract');
   mkdirSync(extract, { recursive: true });
-  await download(SHERPA_URL, archive);
+  await download(SHERPA_URL, archive, SHERPA_SHA);
   const tar = IS_WIN ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
   await spawnRun(tar, ['-xf', archive, '-C', extract]);
   const walk = (dir) => {
@@ -83,12 +92,12 @@ async function ensureEngine() {
 
 async function ensureModel() {
   mkdirSync(join(dataRoot(), 'models', 'gigaam-v3'), { recursive: true });
-  if (existsSync(modelPath())) {
-    const got = createHash('sha256').update(readFileSync(modelPath())).digest('hex');
-    if (got === MODEL_SHA && existsSync(tokensPath())) return;
-  }
-  await download(`${MODEL_REPO}/model.int8.onnx`, modelPath(), MODEL_SHA);
-  await download(`${MODEL_REPO}/tokens.txt`, tokensPath());
+  const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
+  const okModel = existsSync(modelPath()) && sha(modelPath()) === MODEL_SHA;
+  const okTokens = existsSync(tokensPath()) && sha(tokensPath()) === TOKENS_SHA;
+  if (okModel && okTokens) return;
+  if (!okModel) await download(`${MODEL_REPO}/model.int8.onnx`, modelPath(), MODEL_SHA);
+  if (!okTokens) await download(`${MODEL_REPO}/tokens.txt`, tokensPath(), TOKENS_SHA);
 }
 
 async function setup() {
@@ -139,11 +148,16 @@ async function ensureFfmpeg() {
   const found = await findFfmpeg();
   if (found) return found;
   if (!IS_WIN) throw new Error('ffmpeg not found. Install ffmpeg (brew install ffmpeg / apt install ffmpeg) and try again.');
-  // статическая сборка (один раз), достаём ffmpeg.exe
+  // статическая сборка (один раз), достаём ffmpeg.exe.
+  // Сборка закреплена по тегу и SHA-256: содержимое не может подмениться между запусками.
   const zip = join(dataRoot(), 'ffmpeg.zip');
   const extract = join(dataRoot(), '.ffmpeg-extract');
   mkdirSync(extract, { recursive: true });
-  await download(FFMPEG_URL, zip);
+  try {
+    await download(FFMPEG_URL, zip, FFMPEG_SHA);
+  } catch (e) {
+    throw new Error(`Не удалось скачать ffmpeg (${FFMPEG_TAG}): ${e.message}. ${FFMPEG_HINT}`);
+  }
   const tar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
   await spawnRun(tar, ['-xf', zip, '-C', extract]);
   let exe = null;
