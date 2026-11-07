@@ -50,7 +50,7 @@ const replyErr = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code
 const notify = (method, params) => send({ jsonrpc: '2.0', method, params });
 
 function pluginVersion() {
-  try { return JSON.parse(readFileSync(join(ROOT, '.zcode-plugin', 'plugin.json'), 'utf8')).version || '0.0.0'; } catch { return '0.0.0'; }
+  try { return readJson(join(ROOT, '.zcode-plugin', 'plugin.json')).version || '0.0.0'; } catch { return '0.0.0'; }
 }
 
 function spawnRun(cmd, args) {
@@ -75,10 +75,15 @@ const SOURCES = new Set(['auto', 'local', 'version']);
 
 function cloneSettings() { return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)); }
 
+// Notepad и PowerShell пишут BOM — JSON.parse на нём падает
+function readJson(p) {
+  return JSON.parse(readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
+}
+
 function readSettings() {
   const s = cloneSettings();
   try {
-    const raw = JSON.parse(readFileSync(settingsPath(), 'utf8'));
+    const raw = readJson(settingsPath());
     for (const key of ['engine', 'model', 'ffmpeg']) {
       if (raw && raw[key] && typeof raw[key] === 'object') Object.assign(s[key], raw[key]);
     }
@@ -114,10 +119,10 @@ function effectiveSettings() {
 }
 
 function readInstalled() {
-  try { return JSON.parse(readFileSync(installedPath(), 'utf8')) || {}; } catch { }
+  try { return readJson(installedPath()) || {}; } catch { }
   // миграция с версий <= 1.0.1: они писали только version.json
   try {
-    const legacy = JSON.parse(readFileSync(join(dataRoot(), 'version.json'), 'utf8'));
+    const legacy = readJson(join(dataRoot(), 'version.json'));
     if (legacy && legacy.sherpaVersion) {
       return { engine: { version: String(legacy.sherpaVersion), installedAt: legacy.installedAt || '', legacy: true } };
     }
@@ -194,7 +199,7 @@ function progressFn(phase) {
 // ================= каталог версий (GitHub API, кэш на диске) =================
 const versionsCachePath = () => join(dataRoot(), 'versions-cache.json');
 function readVersionsCache() {
-  try { return JSON.parse(readFileSync(versionsCachePath(), 'utf8')) || {}; } catch { return {}; }
+  try { return readJson(versionsCachePath()) || {}; } catch { return {}; }
 }
 function writeVersionsCache(v) { try { writeFileSync(versionsCachePath(), JSON.stringify(v)); } catch { } }
 
