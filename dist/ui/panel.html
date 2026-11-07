@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Voice</title>
 <style>
-  :root { --card: #2a2a2a; --fg: #e8e8e8; --dim: #9a9a9a; --red: #e5484d; --green: #2f9e44; --accent: #f5a623; }
+  :root { --card: #2a2a2a; --fg: #e8e8e8; --dim: #9a9a9a; --red: #e5484d; --green: #2f9e44; --accent: #f5a623; --blue: #3574f0; }
   * { box-sizing: border-box; }
   body { margin: 0; padding: 12px; font-family: 'Segoe UI', system-ui, sans-serif; background: transparent; color: var(--fg); font-size: 14px; }
   .card { background: var(--card); border-radius: 12px; padding: 14px; }
@@ -24,15 +24,48 @@
   textarea { width: 100%; min-height: 110px; resize: vertical; padding: 9px; border-radius: 8px; border: 1px solid #444; background: #1f1f1f; color: var(--fg); font: inherit; line-height: 1.45; }
   textarea:focus { outline: 1px solid var(--accent); }
   .row { display: flex; gap: 8px; margin-top: 8px; } .row button { flex: 1; }
-  #copyBtn { background: #3574f0; color: #fff; }
+  #copyBtn { background: var(--blue); color: #fff; }
   #chatBtn { background: var(--green); color: #fff; font-weight: 600; }
   #clearBtn { background: #b8504c; color: #fff; }
   #errBox { display: none; margin-top: 9px; color: #ffb4b4; font-size: 12.5px; line-height: 1.5; }
+
+  /* --- вкладки --- */
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .tab { flex: 1; padding: 7px 10px; font-size: 12.5px; background: #232323; color: var(--dim); }
+  .tab.on { background: var(--card); color: var(--fg); font-weight: 600; }
+
+  /* --- настройки --- */
+  .sect { border-top: 1px solid #3a3a3a; padding-top: 10px; margin-top: 10px; }
+  .sect:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+  .sect h2 { font-size: 12.5px; margin: 0 0 6px; font-weight: 600; color: var(--fg); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .sect h2 span.tag { font-weight: 400; font-size: 11px; color: var(--dim); }
+  .tag.ok { color: #6fcf97; } .tag.warn { color: var(--accent); } .tag.err { color: #ff8080; }
+  select, input[type=text] { width: 100%; padding: 7px 8px; border-radius: 7px; border: 1px solid #444; background: #1f1f1f; color: var(--fg); font: inherit; font-size: 12.5px; }
+  select:focus, input[type=text]:focus { outline: 1px solid var(--accent); }
+  .field { margin-top: 6px; }
+  .field label { display: block; font-size: 11px; color: var(--dim); margin-bottom: 3px; }
+  .hint { font-size: 11px; color: var(--dim); margin-top: 4px; line-height: 1.45; }
+  .mini { display: flex; gap: 6px; margin-top: 6px; }
+  .mini button { padding: 7px 10px; font-size: 12px; flex: 0 0 auto; }
+  .mini input { flex: 1 1 auto; }
+  #saveRow { display: flex; gap: 8px; margin-top: 12px; }
+  #saveRow button { flex: 1; }
+  #saveBtn { background: var(--blue); color: #fff; font-weight: 600; }
+  #jobWrap { display: none; margin-top: 10px; }
+  #jobBar { height: 6px; background: #1f1f1f; border-radius: 3px; overflow: hidden; }
+  #jobBar > div { height: 100%; width: 0%; background: var(--accent); transition: width .3s linear; }
+  #jobText { font-size: 11.5px; color: var(--dim); margin-top: 5px; line-height: 1.4; }
+  .msg { font-size: 12px; margin-top: 8px; line-height: 1.45; }
+  .msg.ok { color: #6fcf97; } .msg.err { color: #ffb4b4; }
 </style>
 </head>
 <body>
-  <div class="card">
-    <h1>🎙 Voice Input</h1>
+  <div class="tabs">
+    <button class="tab on" id="tabRec">🎙 Record</button>
+    <button class="tab" id="tabSet">⚙ Settings</button>
+  </div>
+
+  <div class="card" id="viewRec">
     <button id="micBtn">● Record</button>
     <div id="bar"><div></div></div>
     <div id="state"><span id="stateText"></span><canvas id="wave"></canvas></div>
@@ -45,6 +78,20 @@
         <button id="clearBtn">✕ Clear</button>
       </div>
     </div>
+  </div>
+
+  <div class="card" id="viewSet" style="display:none">
+    <div id="sections"></div>
+    <div id="jobWrap">
+      <div id="jobBar"><div></div></div>
+      <div id="jobText"></div>
+    </div>
+    <div id="msgBox" class="msg"></div>
+    <div id="saveRow">
+      <button id="reloadBtn">↻ Reload</button>
+      <button id="saveBtn">Save settings</button>
+    </div>
+    <div class="hint" id="pathHint"></div>
   </div>
 
 <script>
@@ -93,7 +140,7 @@ window.addEventListener('message', (ev) => {
 async function connect() {
   await request('ui/initialize', {
     protocolVersion: '2025-06-18',
-    appInfo: { name: 'zcode-voice', version: '0.6.0' },
+    appInfo: { name: 'zcode-voice', version: '1.1.0' },
     appCapabilities: {},
   });
   post({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} });
@@ -208,7 +255,7 @@ async function beginDictation() {
     setRowEnabled(true);
     barPct(0);
     say('');
-    err(e.message + ' — if the engine is not installed, ask the agent to run voice_setup');
+    err(e.message + ' — if the engine is not installed, open Settings and press Install');
     return;
   }
   setBtn('■ Stop recording', true, true);
@@ -300,6 +347,272 @@ chatBtn.addEventListener('click', async () => {
     chatBtn.disabled = recording; // разблокировать, если цикл записи не идёт
   }
 });
+
+// ============ настройки ============
+const SECTIONS = [
+  { key: 'engine', title: 'Engine · sherpa-onnx', pathLabel: 'Путь к sherpa-onnx-offline.exe или его каталогу', kind: 'engine' },
+  { key: 'model', title: 'Model · GigaAM v3 (ONNX)', pathLabel: 'Путь к .onnx или каталогу с моделью', kind: 'model' },
+  { key: 'ffmpeg', title: 'ffmpeg', pathLabel: 'Путь к ffmpeg.exe', kind: 'ffmpeg' },
+];
+let snap = null;
+let jobTimer = null;
+let msgTimer = null;
+
+function el(tag, attrs, html) {
+  const n = document.createElement(tag);
+  if (attrs) for (const k of Object.keys(attrs)) {
+    if (k === 'class') n.className = attrs[k];
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), attrs[k]);
+    else n.setAttribute(k, attrs[k]);
+  }
+  if (html != null) n.innerHTML = html;
+  return n;
+}
+
+function buildSections() {
+  const host = $('sections');
+  host.innerHTML = '';
+  for (const s of SECTIONS) {
+    const box = el('div', { class: 'sect', 'data-key': s.key });
+    box.appendChild(el('h2', null, `${s.title}<span class="tag" id="tag-${s.key}"></span>`));
+
+    const srcField = el('div', { class: 'field' });
+    srcField.appendChild(el('label', null, 'Источник'));
+    const sel = el('select', { id: `src-${s.key}` });
+    if (s.kind === 'model') {
+      sel.appendChild(el('option', { value: 'auto' }, 'Auto — скачивает плагин'));
+      sel.appendChild(el('option', { value: 'local' }, 'Локальная модель (путь)'));
+    } else {
+      sel.appendChild(el('option', { value: 'auto' }, 'Auto — скачивает плагин'));
+      sel.appendChild(el('option', { value: 'local' }, 'Локальная сборка (путь)'));
+      sel.appendChild(el('option', { value: 'version' }, 'Конкретная версия (скачать)'));
+    }
+    sel.addEventListener('change', syncVisibility);
+    srcField.appendChild(sel);
+    box.appendChild(srcField);
+
+    const localField = el('div', { class: 'field', id: `localbox-${s.key}` });
+    localField.appendChild(el('label', null, s.pathLabel));
+    localField.appendChild(el('input', { type: 'text', id: `path-${s.key}`, placeholder: s.kind === 'ffmpeg' ? 'C:\\ffmpeg\\bin\\ffmpeg.exe' : 'C:\\sherpa-onnx' }));
+    box.appendChild(localField);
+
+    if (s.kind === 'model') {
+      const tok = el('div', { class: 'field', id: `tokbox-${s.key}` });
+      tok.appendChild(el('label', null, 'tokens.txt (необязательно, по умолчанию рядом с моделью)'));
+      tok.appendChild(el('input', { type: 'text', id: 'path-tokens', placeholder: 'C:\\models\\tokens.txt' }));
+      box.appendChild(tok);
+
+      const mini = el('div', { class: 'mini' });
+      const instBtn = el('button', { type: 'button' }, 'Install engine + model');
+      instBtn.addEventListener('click', () => install('all', ''));
+      mini.appendChild(instBtn);
+      box.appendChild(mini);
+    } else {
+      const verField = el('div', { class: 'field', id: `verbox-${s.key}` });
+      verField.appendChild(el('label', null, 'Версия (пусто = встроенный пин)'));
+      const mini = el('div', { class: 'mini' });
+      const verSel = el('select', { id: `ver-${s.key}` });
+      verSel.appendChild(el('option', { value: '' }, '— встроенный пин —'));
+      const refreshBtn = el('button', { type: 'button', title: 'Обновить список версий' }, '↻');
+      const instBtn = el('button', { type: 'button' }, 'Install');
+      refreshBtn.addEventListener('click', () => loadVersions(s.kind, s.key));
+      instBtn.addEventListener('click', () => install(s.kind, verSel.value));
+      mini.appendChild(verSel);
+      mini.appendChild(refreshBtn);
+      mini.appendChild(instBtn);
+      verField.appendChild(mini);
+      verField.appendChild(el('div', { class: 'hint', id: `verhint-${s.key}` }));
+      box.appendChild(verField);
+    }
+    host.appendChild(box);
+  }
+}
+
+function syncVisibility() {
+  for (const s of SECTIONS) {
+    const src = $(`src-${s.key}`).value;
+    $(`localbox-${s.key}`).style.display = src === 'local' ? '' : 'none';
+    if (s.kind === 'model') {
+      $('tokbox-model').style.display = src === 'local' ? '' : 'none';
+    } else {
+      $(`verbox-${s.key}`).style.display = src === 'version' ? '' : 'none';
+    }
+  }
+}
+
+function setMsg(text, kind) {
+  const m = $('msgBox');
+  m.textContent = text || '';
+  m.className = 'msg' + (kind ? ' ' + kind : '');
+  clearTimeout(msgTimer);
+  if (text) msgTimer = setTimeout(() => { m.textContent = ''; }, 8000);
+}
+
+function tagFor(key, data) {
+  const st = data && data.state && data.state[key];
+  const tag = $(`tag-${key}`);
+  if (!tag) return;
+  const installed = data && data.installed && data.installed[key];
+  const ver = installed && installed.version ? ` ${installed.version}` : '';
+  tag.className = 'tag';
+  if (!st) { tag.textContent = ''; return; }
+  if (/error/i.test(st)) { tag.textContent = 'ошибка'; tag.classList.add('err'); return; }
+  if (/missing/i.test(st)) { tag.textContent = 'не установлено'; tag.classList.add('warn'); return; }
+  if (st === 'local') { tag.textContent = 'локальный'; tag.classList.add('ok'); return; }
+  tag.textContent = 'готово' + ver; tag.classList.add('ok');
+}
+
+function renderSettings(data) {
+  snap = data;
+  const s = data.settings || {};
+  for (const sec of SECTIONS) {
+    const v = s[sec.key] || {};
+    const sel = $(`src-${sec.key}`);
+    if (sel) sel.value = v.source || 'auto';
+    const p = $(`path-${sec.key}`);
+    if (p) p.value = v.localPath || '';
+    if (sec.kind === 'model') {
+      const t = $('path-tokens');
+      if (t) t.value = v.tokensPath || '';
+    } else {
+      const ver = $(`ver-${sec.key}`);
+      if (ver) {
+        const want = v.version || '';
+        let found = false;
+        for (const o of ver.options) if (o.value === want) { found = true; break; }
+        if (want && !found) ver.appendChild(el('option', { value: want }, want));
+        ver.value = want;
+      }
+    }
+    tagFor(sec.key, data);
+  }
+  const paths = data.resolved || {};
+  $('pathHint').textContent = 'Данные: ' + (data.settingsPath || paths.model || '');
+  syncVisibility();
+}
+
+async function loadSettings() {
+  try {
+    const d = extract(await callTool('voice_settings_get', {}));
+    renderSettings(d);
+    const j = extract(await callTool('voice_install_status', {}));
+    if (j && !j.done) { showJob(); pollJob(); }
+  } catch (e) { setMsg('Не удалось прочитать настройки: ' + e.message, 'err'); }
+}
+
+async function loadVersions(kind, key) {
+  const hint = $(`verhint-${key}`);
+  hint.textContent = 'Запрашиваю список у GitHub…';
+  try {
+    const d = extract(await callTool('voice_versions', { target: kind }));
+    const list = d.versions || [];
+    const sel = $(`ver-${key}`);
+    const keep = sel.value;
+    sel.innerHTML = '';
+    sel.appendChild(el('option', { value: '' }, '— встроенный пин —'));
+    for (const v of list) {
+      const label = `${v.version}${v.sha256 ? '' : ' · без SHA (недоступно)'}`;
+      const o = el('option', { value: v.version }, label);
+      if (!v.sha256) o.disabled = true;
+      sel.appendChild(o);
+    }
+    if (keep) sel.value = keep;
+    hint.textContent = `Доступно версий: ${list.length}. Выбор сохраняется кнопкой Save settings.`;
+  } catch (e) {
+    hint.textContent = 'Список не получен: ' + e.message;
+  }
+}
+
+function showJob() {
+  $('jobWrap').style.display = 'block';
+}
+
+function renderJob(j) {
+  if (!j || (!j.target && j.done)) { $('jobWrap').style.display = 'none'; return; }
+  showJob();
+  const el2 = $('jobBar').firstElementChild;
+  el2.style.width = (j.pct || 0) + '%';
+  el2.style.background = j.error ? 'var(--red)' : (j.done ? 'var(--green)' : 'var(--accent)');
+  const mb = (n) => (n / 1048576).toFixed(1) + ' МБ';
+  let text = j.phase || '';
+  if (j.total > 0) text += ` · ${mb(j.bytes)} / ${mb(j.total)} (${j.pct}%)`;
+  else if (j.bytes > 0) text += ` · ${mb(j.bytes)}`;
+  if (j.error) text = '✗ ' + j.error;
+  $('jobText').textContent = text;
+}
+
+function pollJob() {
+  if (jobTimer) return;
+  jobTimer = setInterval(async () => {
+    try {
+      const j = extract(await callTool('voice_install_status', {}));
+      renderJob(j);
+      if (j.done) {
+        clearInterval(jobTimer); jobTimer = null;
+        if (j.error) setMsg('✗ ' + j.error, 'err');
+        else {
+          const r = j.result || {};
+          const parts = ['engine', 'model', 'ffmpeg'].filter((k) => r[k]).map((k) => k + (r.version ? ' ' + r.version : ''));
+          setMsg('Установлено: ' + (parts.join(', ') || 'готово'), 'ok');
+          await loadSettings();
+        }
+        setTimeout(() => { $('jobWrap').style.display = 'none'; }, 4000);
+      }
+    } catch { }
+  }, 500);
+}
+
+async function install(target, version) {
+  try {
+    await callTool('voice_install', { target, version: version || '' });
+    $('jobBar').firstElementChild.style.width = '0%';
+    $('jobText').textContent = 'запуск…';
+    showJob();
+    pollJob();
+  } catch (e) {
+    setMsg('Не удалось запустить установку: ' + e.message, 'err');
+  }
+}
+
+async function saveSettings() {
+  const patch = {};
+  for (const sec of SECTIONS) {
+    patch[sec.key] = { source: $(`src-${sec.key}`).value };
+    if (sec.kind === 'model') {
+      patch[sec.key].localPath = $('path-model').value;
+      patch[sec.key].tokensPath = $('path-tokens').value;
+    } else {
+      patch[sec.key].localPath = $(`path-${sec.key}`).value;
+      patch[sec.key].version = $(`ver-${sec.key}`).value;
+    }
+  }
+  $('saveBtn').disabled = true;
+  try {
+    const d = extract(await callTool('voice_settings_set', patch));
+    if (d.ok === false) { setMsg('✗ ' + d.error, 'err'); return; }
+    renderSettings({ ...(snap || {}), ...d, settings: d.settings, resolved: d.resolved, state: d.state });
+    const w = (d.warnings || []).join('; ');
+    setMsg(w ? 'Сохранено. ' + w : 'Сохранено', w ? 'ok' : 'ok');
+  } catch (e) {
+    setMsg('✗ ' + e.message, 'err');
+  } finally {
+    $('saveBtn').disabled = false;
+  }
+}
+
+$('tabRec').addEventListener('click', () => {
+  $('tabRec').classList.add('on'); $('tabSet').classList.remove('on');
+  $('viewRec').style.display = ''; $('viewSet').style.display = 'none';
+});
+$('tabSet').addEventListener('click', () => {
+  $('tabSet').classList.add('on'); $('tabRec').classList.remove('on');
+  $('viewRec').style.display = 'none'; $('viewSet').style.display = 'block';
+  loadSettings();
+});
+$('saveBtn').addEventListener('click', saveSettings);
+$('reloadBtn').addEventListener('click', loadSettings);
+
+buildSections();
 
 // стартовое подключение; неудача - в цикл переподключения
 (async () => {

@@ -1,6 +1,6 @@
 {
   "name": "zcode-voice",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "license": "MIT",
   "commands": "./commands",
   "description": "Голосовой ввод ZCode: панель Voice (App plugins). Запись ведёт серверная часть плагина (ffmpeg), панель показывает прогресс и редактируемый текст; повторные записи дописываются. Офлайн-распознавание GigaAM v3.",
@@ -15,27 +15,27 @@
         "${ZCODE_PLUGIN_ROOT}/dist/server.mjs"
       ],
       "env": {
-        "ZCODE_VOICE_FFMPEG_PATH": "${user_config.ffmpeg_path}",
-        "ZCODE_VOICE_FFMPEG_URL": "${user_config.ffmpeg_url}",
-        "ZCODE_VOICE_FFMPEG_SHA256": "${user_config.ffmpeg_sha256}"
+        "ZCODE_VOICE_ENGINE_PATH": "${user_config.engine_path}",
+        "ZCODE_VOICE_MODEL_PATH": "${user_config.model_path}",
+        "ZCODE_VOICE_FFMPEG_PATH": "${user_config.ffmpeg_path}"
       }
     }
   },
   "userConfig": {
+    "engine_path": {
+      "type": "string",
+      "default": "",
+      "description": "Локальная сборка sherpa-onnx: путь к sherpa-onnx-offline.exe или к его каталогу (необязательно). Обычно удобнее задать в панели Voice → Settings."
+    },
+    "model_path": {
+      "type": "string",
+      "default": "",
+      "description": "Локальная модель: путь к model.int8.onnx или к каталогу с model.int8.onnx и tokens.txt (необязательно)."
+    },
     "ffmpeg_path": {
       "type": "string",
       "default": "",
       "description": "Свой ffmpeg.exe (необязательно). Если заполнено, плагин использует его и ничего не скачивает. Нужна сборка с поддержкой dshow."
-    },
-    "ffmpeg_url": {
-      "type": "string",
-      "default": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-07-12-47/ffmpeg-N-128560-g967f0ffb10-win64-gpl.zip",
-      "description": "Закреплённая сборка ffmpeg для скачивания. Меняйте только вместе с SHA-256; при пустом значении используется встроенный пин 1.0.2."
-    },
-    "ffmpeg_sha256": {
-      "type": "string",
-      "default": "a0dfabeda2b42971e40f8deb9c47e006ba1cf68c31ff7827a542a2062c815da1",
-      "description": "SHA-256 архива ffmpeg. Скачивание без совпадения хеша отменяется. Пустые URL+SHA означают: взять встроенную закреплённую сборку."
     }
   },
   "ui": {

@@ -2,7 +2,7 @@
 // the Voice panel is UI only. Recognition: sherpa-onnx-offline (GigaAM v3), fully local.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const IS_WIN = process.platform === 'win32';
+
+// --- встроенные пины (по умолчанию) ---
 const SHERPA_VERSION = '1.13.8';
 const SHERPA_URL = `https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VERSION}/sherpa-onnx-v${SHERPA_VERSION}-win-x64-shared-MD-Release.tar.bz2`;
 const SHERPA_SHA = '3e971a04b2e0ba4dfa53d381a006367ce8c9f5f09b4ae00043e9845c2baded22';
@@ -18,41 +20,38 @@ const MODEL_SHA = 'f86ebfa0429ced91be6054fc344827e9c6c2572f3c318416cd974b06f6643
 const TOKENS_SHA = '17cc514451bcceac9c280068c71502f8448f99e9fb1456b8d0761651fd0392f2';
 // ffmpeg: закреплённая сборка вместо плавающего `latest` (защита от подмены и
 // невоспроизводимых установок). У BtbN старые autobuild-релизы удаляются, поэтому
-// при 404 этот пин нужно обновить на актуальный тег+ассет+хеш.
-// Значения по умолчанию можно переопределить в настройках плагина
-// (Settings -> Plugin Management -> Installed -> zcode-voice -> Advanced):
-// они приходят как ZCODE_VOICE_FFMPEG_URL / _SHA256 / _PATH.
+// при 404 пин нужно обновить (или выбрать другую версию в настройках панели).
 const FFMPEG_TAG = 'autobuild-2026-11-07-12-47';
 const FFMPEG_ASSET = 'ffmpeg-N-128560-g967f0ffb10-win64-gpl.zip';
 const FFMPEG_SHA = 'a0dfabeda2b42971e40f8deb9c47e006ba1cf68c31ff7827a542a2062c815da1';
 const FFMPEG_URL = `https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_TAG}/${FFMPEG_ASSET}`;
-const FFMPEG_HINT = 'Установите ffmpeg вручную (winget install --id Gyan.FFmpeg) — плагин подхватит его из PATH, либо укажите путь в настройках плагина.';
+const FFMPEG_HINT = 'Установите ffmpeg вручную (winget install --id Gyan.FFmpeg) или укажите путь к своему ffmpeg.exe в настройках плагина.';
 const MAX_RECORD_SEC = 180;
-
-// URL и SHA-256 задаются только парой: если в настройках заполнено и то и другое -
-// берём их, иначе остаётся встроенная закреплённая сборка (проверка не отключается).
-function ffmpegSource() {
-  const url = (process.env.ZCODE_VOICE_FFMPEG_URL || '').trim();
-  const sha = (process.env.ZCODE_VOICE_FFMPEG_SHA256 || '').trim().toLowerCase();
-  if (url && sha) return { url, sha, label: url };
-  return { url: FFMPEG_URL, sha: FFMPEG_SHA, label: FFMPEG_TAG };
-}
+const GITHUB_API = 'https://api.github.com';
+const VERSIONS_TTL = 6 * 60 * 60 * 1000;
 
 function dataRoot() {
   if (process.env.ZCODE_VOICE_DATA_ROOT) return process.env.ZCODE_VOICE_DATA_ROOT;
   if (IS_WIN) return join(process.env.LOCALAPPDATA || '.', 'zcode-voice');
   return join(process.env.HOME || '.', 'Library/Application Support/zcode-voice');
 }
-const enginePath = () => join(dataRoot(), 'bin', IS_WIN ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline');
-const modelPath = () => join(dataRoot(), 'models', 'gigaam-v3', 'model.int8.onnx');
-const tokensPath = () => join(dataRoot(), 'models', 'gigaam-v3', 'tokens.txt');
+const installedEnginePath = () => join(dataRoot(), 'bin', IS_WIN ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline');
+const installedFfmpegPath = () => join(dataRoot(), 'bin', 'ffmpeg.exe');
+const defaultModelPath = () => join(dataRoot(), 'models', 'gigaam-v3', 'model.int8.onnx');
+const defaultTokensPath = () => join(dataRoot(), 'models', 'gigaam-v3', 'tokens.txt');
 const PANEL_HTML = join(ROOT, 'dist', 'ui', 'panel.html');
+const settingsPath = () => join(dataRoot(), 'settings.json');
+const installedPath = () => join(dataRoot(), 'installed.json');
 
 const DBG = (...a) => { try { writeFileSync(join(dataRoot(), 'debug.log'), new Date().toISOString().slice(11, 23) + ' ' + a.map(String).join(' ') + String.fromCharCode(10), { flag: 'a' }); } catch { } };
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
 const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
 const replyErr = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } });
 const notify = (method, params) => send({ jsonrpc: '2.0', method, params });
+
+function pluginVersion() {
+  try { return JSON.parse(readFileSync(join(ROOT, '.zcode-plugin', 'plugin.json'), 'utf8')).version || '0.0.0'; } catch { return '0.0.0'; }
+}
 
 function spawnRun(cmd, args) {
   return new Promise((resolve, reject) => {
@@ -65,60 +64,417 @@ function spawnRun(cmd, args) {
   });
 }
 
-// --- установка движка и модели (node fetch + системный tar, без внешних скриптов) ---
-async function download(url, out, expectSha) {
+// ================= настройки (панель Voice -> settings.json) =================
+// Приоритет: settings.json (панель) -> env из ZCode Advanced -> встроенный пин.
+const DEFAULT_SETTINGS = {
+  engine: { source: 'auto', localPath: '', version: '' },
+  model: { source: 'auto', localPath: '', tokensPath: '' },
+  ffmpeg: { source: 'auto', localPath: '', version: '' },
+};
+const SOURCES = new Set(['auto', 'local', 'version']);
+
+function cloneSettings() { return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)); }
+
+function readSettings() {
+  const s = cloneSettings();
+  try {
+    const raw = JSON.parse(readFileSync(settingsPath(), 'utf8'));
+    for (const key of ['engine', 'model', 'ffmpeg']) {
+      if (raw && raw[key] && typeof raw[key] === 'object') Object.assign(s[key], raw[key]);
+    }
+  } catch { }
+  for (const key of ['engine', 'model', 'ffmpeg']) {
+    if (!SOURCES.has(s[key].source)) s[key].source = 'auto';
+    if (key === 'model' && s[key].source === 'version') s[key].source = 'auto';
+    const fields = key === 'model' ? ['source', 'localPath', 'tokensPath'] : ['source', 'localPath', 'version'];
+    for (const f of Object.keys(s[key])) if (!fields.includes(f)) delete s[key][f];
+    for (const f of fields) {
+      if (typeof s[key][f] !== 'string') s[key][f] = '';
+      else s[key][f] = s[key][f].trim();
+    }
+  }
+  return s;
+}
+
+function writeSettings(next) {
+  mkdirSync(dataRoot(), { recursive: true });
+  writeFileSync(settingsPath(), JSON.stringify(next, null, 2));
+}
+
+// env из ZCode Advanced применяется только там, где панель оставила auto
+function effectiveSettings() {
+  const s = readSettings();
+  const envEngine = (process.env.ZCODE_VOICE_ENGINE_PATH || '').trim();
+  const envModel = (process.env.ZCODE_VOICE_MODEL_PATH || '').trim();
+  const envFfmpeg = (process.env.ZCODE_VOICE_FFMPEG_PATH || '').trim();
+  if (s.engine.source === 'auto' && envEngine) { s.engine.source = 'local'; s.engine.localPath = envEngine; }
+  if (s.model.source === 'auto' && envModel) { s.model.source = 'local'; s.model.localPath = envModel; }
+  if (s.ffmpeg.source === 'auto' && envFfmpeg) { s.ffmpeg.source = 'local'; s.ffmpeg.localPath = envFfmpeg; }
+  return s;
+}
+
+function readInstalled() {
+  try { return JSON.parse(readFileSync(installedPath(), 'utf8')) || {}; } catch { }
+  // миграция с версий <= 1.0.1: они писали только version.json
+  try {
+    const legacy = JSON.parse(readFileSync(join(dataRoot(), 'version.json'), 'utf8'));
+    if (legacy && legacy.sherpaVersion) {
+      return { engine: { version: String(legacy.sherpaVersion), installedAt: legacy.installedAt || '', legacy: true } };
+    }
+  } catch { }
+  return {};
+}
+function writeInstalled(patch) {
+  try { writeFileSync(installedPath(), JSON.stringify({ ...readInstalled(), ...patch }, null, 2)); } catch { }
+}
+
+// ================= прогресс установки (панель опрашивает) =================
+let job = null;
+let activeJob = null; // объект, который обновляют загрузки (null = фоновая установка без прогресса)
+function jobSnapshot() {
+  if (!job) return { active: false, done: true, phase: 'idle', pct: 0, bytes: 0, total: 0, error: '', target: null, version: '' };
+  return { ...job, active: !job.done };
+}
+function jobSet(patch) { if (activeJob) Object.assign(activeJob, patch); }
+// смена фазы сбрасывает счётчики, иначе «100% 214 МБ» висело бы над tokens.txt
+function phase(name) { jobSet({ phase: name, bytes: 0, total: 0, pct: 0 }); }
+
+// всe установки идут строго по очереди: параллельная закачка в один и тот же
+// файл ломала rename, а прогресс двух задач смешивался в один
+let installChain = Promise.resolve();
+function withInstallLock(fn) {
+  const run = installChain.then(fn, fn);
+  installChain = run.then(() => { }, () => { });
+  return run;
+}
+
+// ================= загрузки с проверкой SHA-256 и прогрессом =================
+async function downloadStream(url, out, expectSha, onProgress) {
   mkdirSync(dirname(out), { recursive: true });
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (expectSha) {
-    const got = createHash('sha256').update(buf).digest('hex');
-    if (got !== expectSha) throw new Error(`SHA-256 mismatch: ${got}`);
+  const total = Number(res.headers.get('content-length') || 0);
+  const hash = createHash('sha256');
+  const tmp = out + '.part';
+  rmSync(tmp, { force: true });
+  let got = 0;
+  await new Promise((resolve, reject) => {
+    const ws = createWriteStream(tmp);
+    ws.on('error', reject);
+    ws.on('finish', resolve);
+    (async () => {
+      try {
+        for await (const chunk of res.body) {
+          hash.update(chunk);
+          got += chunk.length;
+          if (onProgress) onProgress(got, total);
+          if (!ws.write(chunk)) await new Promise((r) => ws.once('drain', r));
+        }
+        ws.end();
+      } catch (e) {
+        try { ws.destroy(); } catch { }
+        reject(e);
+      }
+    })();
+  });
+  const sha256 = hash.digest('hex');
+  if (expectSha && sha256 !== String(expectSha).toLowerCase()) {
+    rmSync(tmp, { force: true });
+    throw new Error(`SHA-256 не совпал: получен ${sha256}, ожидался ${expectSha}. Загрузка отменена.`);
   }
-  writeFileSync(out, buf);
-  return buf.length;
+  // атомарная замена: недокачанный файл никогда не выглядит установленным
+  renameSync(tmp, out);
+  return { sha256, bytes: got };
 }
 
-async function ensureEngine() {
-  if (existsSync(enginePath())) return;
+function progressFn(phase) {
+  return (bytes, total) => jobSet({ phase, bytes, total, pct: total > 0 ? Math.min(100, Math.round((bytes / total) * 100)) : 0 });
+}
+
+// ================= каталог версий (GitHub API, кэш на диске) =================
+const versionsCachePath = () => join(dataRoot(), 'versions-cache.json');
+function readVersionsCache() {
+  try { return JSON.parse(readFileSync(versionsCachePath(), 'utf8')) || {}; } catch { return {}; }
+}
+function writeVersionsCache(v) { try { writeFileSync(versionsCachePath(), JSON.stringify(v)); } catch { } }
+
+function digestOf(asset) {
+  const d = String((asset && asset.digest) || '');
+  return /^sha256:[0-9a-f]{64}$/i.test(d) ? d.slice(7).toLowerCase() : '';
+}
+
+async function ghJson(path) {
+  const res = await fetch(GITHUB_API + path, {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'zcode-voice' },
+  });
+  if (!res.ok) throw new Error(`GitHub API ${res.status} для ${path}`);
+  return res.json();
+}
+
+async function listEngineVersions(force) {
+  const c = readVersionsCache();
+  if (!force && Array.isArray(c.engine) && c.engine.length && Date.now() - (c.engineAt || 0) < VERSIONS_TTL) return c.engine;
+  const releases = await ghJson('/repos/k2-fsa/sherpa-onnx/releases?per_page=40');
+  const out = [];
+  for (const r of releases) {
+    const tag = String(r.tag_name || '');
+    if (!/^v\d+\.\d+\.\d+$/.test(tag)) continue;
+    const asset = (r.assets || []).find((a) => /win-x64-shared-MD-Release\.tar\.bz2$/.test(a.name));
+    if (!asset) continue;
+    out.push({
+      version: tag.slice(1),
+      asset: asset.name,
+      size: asset.size,
+      sha256: digestOf(asset),
+      url: asset.browser_download_url,
+      published: r.published_at,
+    });
+  }
+  if (!out.length) throw new Error('GitHub не вернул ни одной сборки sherpa-onnx для Windows');
+  writeVersionsCache({ ...c, engine: out, engineAt: Date.now() });
+  return out;
+}
+
+async function listFfmpegVersions(force) {
+  const c = readVersionsCache();
+  if (!force && Array.isArray(c.ffmpeg) && c.ffmpeg.length && Date.now() - (c.ffmpegAt || 0) < VERSIONS_TTL) return c.ffmpeg;
+  const releases = await ghJson('/repos/BtbN/FFmpeg-Builds/releases?per_page=40');
+  const out = [];
+  for (const r of releases) {
+    const asset = (r.assets || []).find((a) => /win64-gpl\.zip$/.test(a.name));
+    if (!asset) continue;
+    out.push({
+      version: String(r.tag_name || ''),
+      asset: asset.name,
+      size: asset.size,
+      sha256: digestOf(asset),
+      url: asset.browser_download_url,
+      published: r.published_at,
+    });
+  }
+  if (!out.length) throw new Error('GitHub не вернул ни одной сборки ffmpeg для Windows');
+  writeVersionsCache({ ...c, ffmpeg: out, ffmpegAt: Date.now() });
+  return out;
+}
+
+async function resolveEngineAsset(version) {
+  const want = String(version || '').trim().replace(/^v/, '');
+  if (!want) return { version: SHERPA_VERSION, asset: SHERPA_URL.split('/').pop(), url: SHERPA_URL, sha256: SHERPA_SHA, size: 0 };
+  const list = await listEngineVersions(false);
+  const hit = list.find((x) => x.version === want);
+  if (!hit) throw new Error(`sherpa-onnx ${want} нет в списке. Обновите список версий (кнопка «Обновить»).`);
+  if (!hit.sha256) throw new Error(`GitHub не отдал SHA-256 для sherpa-onnx ${want} — установка отменена ради безопасности.`);
+  return hit;
+}
+
+async function resolveFfmpegAsset(version) {
+  const want = String(version || '').trim();
+  if (!want) return { version: FFMPEG_TAG, asset: FFMPEG_ASSET, url: FFMPEG_URL, sha256: FFMPEG_SHA, size: 0 };
+  // «latest» — единственный плавающий тег, который мы разрешаем, и только явным выбором
+  if (want === 'latest') {
+    const list = await listFfmpegVersions(true);
+    const hit = list.find((x) => x.version === 'latest') || list[0];
+    if (!hit || !hit.sha256) throw new Error('Не удалось разрешить ffmpeg «latest» в конкретную сборку с SHA-256.');
+    return hit;
+  }
+  const list = await listFfmpegVersions(false);
+  const hit = list.find((x) => x.version === want || x.asset === want);
+  if (!hit) throw new Error(`ffmpeg ${want} нет в списке. Обновите список версий.`);
+  if (!hit.sha256) throw new Error(`GitHub не отдал SHA-256 для ffmpeg ${want} — установка отменена.`);
+  return hit;
+}
+
+// ================= установка компонентов =================
+function walkCopy(dir, destDir) {
+  let n = 0;
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) n += walkCopy(full, destDir);
+    else if (/\.(exe|dll)$/i.test(name)) {
+      mkdirSync(destDir, { recursive: true });
+      writeFileSync(join(destDir, name), readFileSync(full));
+      n++;
+    }
+  }
+  return n;
+}
+
+async function installEngine(version, opts = {}) {
+  const asset = await resolveEngineAsset(version);
+  if (!opts.force) {
+    const inst = readInstalled().engine;
+    if (inst && inst.version === asset.version && existsSync(installedEnginePath())) return { engine: 'ok', version: asset.version, cached: true };
+  }
   const archive = join(dataRoot(), 'sherpa.tar.bz2');
   const extract = join(dataRoot(), '.extract');
+  rmSync(extract, { recursive: true, force: true });
   mkdirSync(extract, { recursive: true });
-  await download(SHERPA_URL, archive, SHERPA_SHA);
+  phase(`скачивание sherpa-onnx ${asset.version}`);
+  await downloadStream(asset.url, archive, asset.sha256, progressFn(`скачивание sherpa-onnx ${asset.version}`));
+  phase('распаковка sherpa-onnx');
   const tar = IS_WIN ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
   await spawnRun(tar, ['-xf', archive, '-C', extract]);
+  const copied = walkCopy(extract, join(dataRoot(), 'bin'));
+  try { rmSync(archive, { force: true }); rmSync(extract, { recursive: true, force: true }); } catch { }
+  if (!copied || !existsSync(installedEnginePath())) throw new Error('в архиве sherpa-onnx не нашлось sherpa-onnx-offline.exe');
+  writeInstalled({ engine: { version: asset.version, sha256: asset.sha256, asset: asset.asset, installedAt: new Date().toISOString(), files: copied } });
+  return { engine: 'ok', version: asset.version };
+}
+
+async function ensureModelFiles() {
+  mkdirSync(dirname(defaultModelPath()), { recursive: true });
+  const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
+  const okModel = existsSync(defaultModelPath()) && sha(defaultModelPath()) === MODEL_SHA;
+  const okTokens = existsSync(defaultTokensPath()) && sha(defaultTokensPath()) === TOKENS_SHA;
+  if (okModel && okTokens) return { model: 'ok' };
+  if (!okModel) {
+    phase('скачивание модели GigaAM v3 (~214 МБ)');
+    await downloadStream(`${MODEL_REPO}/model.int8.onnx`, defaultModelPath(), MODEL_SHA, progressFn('скачивание модели GigaAM v3 (~214 МБ)'));
+  }
+  if (!okTokens) {
+    phase('скачивание tokens.txt');
+    await downloadStream(`${MODEL_REPO}/tokens.txt`, defaultTokensPath(), TOKENS_SHA, progressFn('скачивание tokens.txt'));
+  }
+  writeInstalled({ model: { version: 'gigaam-v3', sha256: MODEL_SHA, installedAt: new Date().toISOString() } });
+  return { model: 'ok' };
+}
+
+async function installFfmpeg(version, opts = {}) {
+  if (!IS_WIN) throw new Error('ffmpeg ставится автоматически только на Windows');
+  const asset = await resolveFfmpegAsset(version);
+  if (!opts.force) {
+    const inst = readInstalled().ffmpeg;
+    if (inst && inst.version === asset.version && existsSync(installedFfmpegPath())) return { ffmpeg: 'ok', version: asset.version, cached: true };
+  }
+  const zip = join(dataRoot(), 'ffmpeg.zip');
+  const extract = join(dataRoot(), '.ffmpeg-extract');
+  rmSync(extract, { recursive: true, force: true });
+  mkdirSync(extract, { recursive: true });
+  try {
+    phase(`скачивание ffmpeg ${asset.version}`);
+    await downloadStream(asset.url, zip, asset.sha256, progressFn(`скачивание ffmpeg ${asset.version}`));
+  } catch (e) {
+    throw new Error(`Не удалось скачать ffmpeg (${asset.version}): ${e.message}. ${FFMPEG_HINT}`);
+  }
+  phase('распаковка ffmpeg');
+  const tar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  await spawnRun(tar, ['-xf', zip, '-C', extract]);
+  let exe = null;
   const walk = (dir) => {
     for (const name of readdirSync(dir)) {
       const full = join(dir, name);
       if (statSync(full).isDirectory()) walk(full);
-      else if (/\.(exe|dll)$/i.test(name)) {
-        mkdirSync(join(dataRoot(), 'bin'), { recursive: true });
-        writeFileSync(join(dataRoot(), 'bin', name), readFileSync(full));
-      }
+      else if (name === 'ffmpeg.exe') exe = full;
     }
   };
   walk(extract);
-  try { rmSync(archive, { force: true }); rmSync(extract, { recursive: true, force: true }); } catch { }
-  if (!existsSync(enginePath())) throw new Error('sherpa-onnx-offline not found in the archive');
+  if (!exe) throw new Error('в архиве ffmpeg не нашлось ffmpeg.exe');
+  mkdirSync(join(dataRoot(), 'bin'), { recursive: true });
+  writeFileSync(installedFfmpegPath(), readFileSync(exe));
+  try { rmSync(zip, { force: true }); rmSync(extract, { recursive: true, force: true }); } catch { }
+  writeInstalled({ ffmpeg: { version: asset.version, sha256: asset.sha256, asset: asset.asset, installedAt: new Date().toISOString() } });
+  micDevice = null;
+  return { ffmpeg: 'ok', version: asset.version };
 }
 
-async function ensureModel() {
-  mkdirSync(join(dataRoot(), 'models', 'gigaam-v3'), { recursive: true });
-  const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
-  const okModel = existsSync(modelPath()) && sha(modelPath()) === MODEL_SHA;
-  const okTokens = existsSync(tokensPath()) && sha(tokensPath()) === TOKENS_SHA;
-  if (okModel && okTokens) return;
-  if (!okModel) await download(`${MODEL_REPO}/model.int8.onnx`, modelPath(), MODEL_SHA);
-  if (!okTokens) await download(`${MODEL_REPO}/tokens.txt`, tokensPath(), TOKENS_SHA);
+async function doInstall(target, opts = {}) {
+  const version = String(opts.version || '').trim();
+  const force = Boolean(opts.force);
+  const out = {};
+  // 'all' = движок + модель; ffmpeg ставится только по явному запросу
+  if (target === 'engine' || target === 'all') {
+    Object.assign(out, await installEngine(version || effectiveSettings().engine.version, { force }));
+  }
+  if (target === 'model' || target === 'all') Object.assign(out, await ensureModelFiles());
+  if (target === 'ffmpeg') {
+    const v = version || effectiveSettings().ffmpeg.version;
+    Object.assign(out, await installFfmpeg(v, { force }));
+  }
+  return out;
+}
+
+// прогресс привязывается к задаче внутри блокировки: иначе фоновая установка
+// писала бы свои байты в чужой прогресс-бар
+function locked(fn, jobRef) {
+  return withInstallLock(async () => {
+    const prev = activeJob;
+    activeJob = jobRef || null;
+    try { return await fn(); } finally { activeJob = prev; }
+  });
+}
+
+function installTarget(target, opts = {}, jobRef = null) {
+  return locked(() => doInstall(target, opts), jobRef);
+}
+
+function startJob(target, opts) {
+  if (job && !job.done) throw new Error('установка уже идёт — дождитесь завершения');
+  const j = {
+    target, version: (opts && opts.version) || '',
+    phase: 'подготовка', pct: 0, bytes: 0, total: 0,
+    error: '', done: false, startedAt: Date.now(), finishedAt: 0,
+  };
+  job = j;
+  installTarget(target, { ...(opts || {}), force: true }, j)
+    .then((r) => { j.result = r; j.done = true; j.pct = 100; j.phase = 'готово'; j.finishedAt = Date.now(); })
+    .catch((e) => { j.error = e.message; j.done = true; j.phase = 'ошибка'; j.finishedAt = Date.now(); });
+  return { started: true, target, version: j.version };
+}
+
+// ================= разрешение путей =================
+function resolveLocalEngine(p) {
+  if (!p) throw new Error('не указан путь к локальной сборке sherpa-onnx');
+  const st = statSync(p);
+  if (st.isDirectory()) {
+    const exe = join(p, IS_WIN ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline');
+    if (!existsSync(exe)) throw new Error(`в каталоге нет ${IS_WIN ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline'}: ${p}`);
+    return exe;
+  }
+  return p;
+}
+
+function engineBinary() {
+  const s = effectiveSettings().engine;
+  if (s.source === 'local' && s.localPath) return resolveLocalEngine(s.localPath);
+  return installedEnginePath();
+}
+
+function modelPaths() {
+  const s = effectiveSettings().model;
+  if (s.source === 'local' && s.localPath) {
+    const st = statSync(s.localPath);
+    if (st.isDirectory()) {
+      return {
+        model: join(s.localPath, 'model.int8.onnx'),
+        tokens: s.tokensPath || join(s.localPath, 'tokens.txt'),
+      };
+    }
+    return { model: s.localPath, tokens: s.tokensPath || defaultTokensPath() };
+  }
+  return { model: defaultModelPath(), tokens: defaultTokensPath() };
+}
+
+// ================= установка/проверка =================
+async function ensureEngine() {
+  const s = effectiveSettings().engine;
+  if (s.source === 'local' && s.localPath) {
+    const exe = resolveLocalEngine(s.localPath);
+    if (!existsSync(exe)) throw new Error(`Локальный sherpa-onnx не найден: ${exe}`);
+    return { engine: 'local', path: exe };
+  }
+  if (existsSync(installedEnginePath())) return { engine: 'ok' };
+  return installEngine(s.source === 'version' ? s.version : '');
 }
 
 async function setup() {
-  await ensureEngine();
-  await ensureModel();
-  return { engine: 'ok', model: 'ok' };
+  return locked(async () => {
+    const engine = await ensureEngine();
+    const model = effectiveSettings().model.source === 'local' ? { model: 'local' } : await ensureModelFiles();
+    return { ...engine, ...model };
+  }, null);
 }
 
-// --- распознавание ---
+// ================= распознавание =================
 function tidy(text) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
@@ -127,17 +483,41 @@ function tidy(text) {
   return t;
 }
 
-async function transcribeFile(wav) {
-  if (!existsSync(wav)) throw new Error(`file not found: ${wav}`);
-  if (!existsSync(enginePath())) throw new Error('engine is not installed - run voice_setup');
-  const { out } = await spawnRun(enginePath(), [
-    `--nemo-ctc-model=${modelPath()}`, `--tokens=${tokensPath()}`, '--num-threads=2', wav,
-  ]);
-  const parsed = JSON.parse(out.trim());
-  return { text: tidy(parsed.text) };
+const isAscii = (p) => /^[\x20-\x7e]*$/.test(p);
+
+// sherpa-onnx на Windows открывает файлы через узкие (ANSI) пути и падает на
+// кириллице/юникоде в пути — такой wav копируем во временный ASCII-путь
+function safeInputPath(wav) {
+  if (isAscii(wav)) return { path: wav, cleanup: null };
+  const candidates = [join(dataRoot(), 'tmp'), tmpdir()].filter((d) => d && isAscii(d));
+  if (!candidates.length) return { path: wav, cleanup: null };
+  const dir = candidates[0];
+  mkdirSync(dir, { recursive: true });
+  const dest = join(dir, `voice-input-${Date.now()}.wav`);
+  writeFileSync(dest, readFileSync(wav));
+  return { path: dest, cleanup: dest };
 }
 
-// --- запись на серверной части: ffmpeg (системный или скачанный плагином) ---
+async function transcribeFile(wav) {
+  if (!existsSync(wav)) throw new Error(`file not found: ${wav}`);
+  const engine = engineBinary();
+  if (!existsSync(engine)) throw new Error('engine is not installed - run voice_setup');
+  const mp = modelPaths();
+  if (!existsSync(mp.model)) throw new Error(`модель не найдена: ${mp.model} (проверьте настройки модели)`);
+  if (!existsSync(mp.tokens)) throw new Error(`tokens.txt не найден: ${mp.tokens} (проверьте настройки модели)`);
+  const input = safeInputPath(wav);
+  try {
+    const { out } = await spawnRun(engine, [
+      `--nemo-ctc-model=${mp.model}`, `--tokens=${mp.tokens}`, '--num-threads=2', input.path,
+    ]);
+    const parsed = JSON.parse(out.trim());
+    return { text: tidy(parsed.text) };
+  } finally {
+    if (input.cleanup) { try { rmSync(input.cleanup, { force: true }); } catch { } }
+  }
+}
+
+// ================= ffmpeg =================
 async function hasDshow(ffmpeg) {
   try {
     const { out } = await spawnRun(ffmpeg, ['-hide_banner', '-demuxers']);
@@ -146,13 +526,13 @@ async function hasDshow(ffmpeg) {
 }
 
 async function findFfmpeg() {
-  const configured = (process.env.ZCODE_VOICE_FFMPEG_PATH || '').trim();
-  if (configured) {
-    if (!existsSync(configured)) throw new Error(`ffmpeg не найден по пути из настроек: ${configured}`);
-    if (await hasDshow(configured)) return configured;
-    throw new Error(`ffmpeg из настроек не поддерживает dshow: ${configured}`);
+  const s = effectiveSettings().ffmpeg;
+  if (s.source === 'local' && s.localPath) {
+    if (!existsSync(s.localPath)) throw new Error(`ffmpeg не найден по пути из настроек: ${s.localPath}`);
+    if (await hasDshow(s.localPath)) return s.localPath;
+    throw new Error(`ffmpeg из настроек не поддерживает dshow: ${s.localPath}`);
   }
-  const local = join(dataRoot(), 'bin', 'ffmpeg.exe');
+  const local = installedFfmpegPath();
   if (existsSync(local) && (await hasDshow(local))) return local;
   try {
     const { out } = await spawnRun(IS_WIN ? 'where.exe' : 'which', ['ffmpeg']);
@@ -166,33 +546,9 @@ async function ensureFfmpeg() {
   const found = await findFfmpeg();
   if (found) return found;
   if (!IS_WIN) throw new Error('ffmpeg not found. Install ffmpeg (brew install ffmpeg / apt install ffmpeg) and try again.');
-  // статическая сборка (один раз), достаём ffmpeg.exe.
-  // Сборка закреплена по тегу и SHA-256: содержимое не может подмениться между запусками.
-  const zip = join(dataRoot(), 'ffmpeg.zip');
-  const extract = join(dataRoot(), '.ffmpeg-extract');
-  mkdirSync(extract, { recursive: true });
-  const src = ffmpegSource();
-  try {
-    await download(src.url, zip, src.sha);
-  } catch (e) {
-    throw new Error(`Не удалось скачать ffmpeg (${src.label}): ${e.message}. ${FFMPEG_HINT}`);
-  }
-  const tar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
-  await spawnRun(tar, ['-xf', zip, '-C', extract]);
-  let exe = null;
-  const walk = (dir) => {
-    for (const name of readdirSync(dir)) {
-      const full = join(dir, name);
-      if (statSync(full).isDirectory()) walk(full);
-      else if (name === 'ffmpeg.exe') exe = full;
-    }
-  };
-  walk(extract);
-  if (!exe) throw new Error('ffmpeg.exe not found in the archive');
-  mkdirSync(join(dataRoot(), 'bin'), { recursive: true });
-  writeFileSync(join(dataRoot(), 'bin', 'ffmpeg.exe'), readFileSync(exe));
-  try { rmSync(zip, { force: true }); rmSync(extract, { recursive: true, force: true }); } catch { }
-  return join(dataRoot(), 'bin', 'ffmpeg.exe');
+  const s = effectiveSettings().ffmpeg;
+  await installTarget('ffmpeg', { version: s.source === 'version' ? s.version : '' });
+  return installedFfmpegPath();
 }
 
 let micDevice = null;
@@ -383,6 +739,91 @@ async function recordAuto() {
   return { ...result, mode: 'auto' };
 }
 
+// ================= диагностика и настройки =================
+async function statusSnapshot() {
+  const s = effectiveSettings();
+  const installed = readInstalled();
+  let enginePath = '';
+  let engineState = 'missing';
+  const engineLocal = s.engine.source === 'local' && Boolean(s.engine.localPath);
+  try {
+    enginePath = engineBinary();
+    engineState = existsSync(enginePath) ? (engineLocal ? 'local' : 'ok') : 'missing (voice_setup)';
+  } catch (e) { engineState = 'error: ' + e.message; }
+
+  let modelState = 'missing (voice_setup)';
+  let mp = { model: defaultModelPath(), tokens: defaultTokensPath() };
+  try {
+    mp = modelPaths();
+    modelState = existsSync(mp.model) && existsSync(mp.tokens)
+      ? (s.model.source === 'local' ? 'local' : 'ok')
+      : 'missing';
+  } catch (e) { modelState = 'error: ' + e.message; }
+
+  let ffmpegPath = '';
+  let ffmpegState = '';
+  try {
+    ffmpegPath = (await findFfmpeg()) || '';
+    ffmpegState = ffmpegPath ? (s.ffmpeg.source === 'local' ? 'local' : 'ok') : 'will be downloaded on first recording';
+  } catch (e) { ffmpegState = 'error: ' + e.message; }
+
+  return {
+    dataRoot: dataRoot(),
+    settingsPath: settingsPath(),
+    panel: 'New tab -> App plugins -> Voice',
+    engine: engineState,
+    model: modelState,
+    ffmpeg: ffmpegState,
+    paths: { engine: enginePath, model: mp.model, tokens: mp.tokens, ffmpeg: ffmpegPath },
+    sources: { engine: s.engine, model: s.model, ffmpeg: s.ffmpeg },
+    installed,
+    builtin: { engine: SHERPA_VERSION, ffmpeg: FFMPEG_TAG, model: 'gigaam-v3' },
+  };
+}
+
+// проверка предлагаемых настроек без сохранения
+function validateSettings(patch) {
+  const next = readSettings();
+  const warnings = [];
+  for (const key of ['engine', 'model', 'ffmpeg']) {
+    const p = patch && patch[key];
+    if (!p || typeof p !== 'object') continue;
+    if (p.source != null) {
+      if (!SOURCES.has(p.source)) return { error: `${key}.source: допустимо auto, local или version` };
+      if (key === 'model' && p.source === 'version') return { error: 'model.source: для модели допустимо auto или local' };
+      next[key].source = p.source;
+    }
+    for (const f of ['localPath', 'version', 'tokensPath']) {
+      if (p[f] == null) continue;
+      if (typeof p[f] !== 'string') return { error: `${key}.${f}: ожидается строка` };
+      next[key][f] = p[f].trim();
+    }
+  }
+  for (const key of ['engine', 'ffmpeg']) {
+    if (next[key].version && !/^[A-Za-z0-9._:-]{1,64}$/.test(next[key].version)) {
+      return { error: `${key}.version: недопустимые символы` };
+    }
+  }
+  if (next.engine.source === 'local' && next.engine.localPath) {
+    if (!existsSync(next.engine.localPath)) return { error: `engine.localPath: путь не существует — ${next.engine.localPath}` };
+    try { resolveLocalEngine(next.engine.localPath); } catch (e) { return { error: `engine.localPath: ${e.message}` }; }
+  }
+  if (next.engine.source === 'local' && !next.engine.localPath) warnings.push('engine: выбран локальный источник, но путь пуст — будет использована установленная сборка');
+  if (next.model.source === 'local' && next.model.localPath) {
+    if (!existsSync(next.model.localPath)) return { error: `model.localPath: путь не существует — ${next.model.localPath}` };
+    const st = statSync(next.model.localPath);
+    if (!st.isDirectory() && !/\.onnx$/i.test(next.model.localPath)) return { error: 'model.localPath: ожидается .onnx файл или каталог с моделью' };
+    if (next.model.tokensPath && !existsSync(next.model.tokensPath)) return { error: `model.tokensPath: путь не существует — ${next.model.tokensPath}` };
+  }
+  if (next.model.source === 'local' && !next.model.localPath) warnings.push('model: выбран локальный источник, но путь пуст — будет использована скачанная модель');
+  if (next.ffmpeg.source === 'local' && next.ffmpeg.localPath) {
+    if (!existsSync(next.ffmpeg.localPath)) return { error: `ffmpeg.localPath: путь не существует — ${next.ffmpeg.localPath}` };
+    if (statSync(next.ffmpeg.localPath).isDirectory()) return { error: 'ffmpeg.localPath: нужен путь к ffmpeg.exe, а не к каталогу' };
+  }
+  if (next.ffmpeg.source === 'local' && !next.ffmpeg.localPath) warnings.push('ffmpeg: выбран локальный источник, но путь пуст — будет использован установленный');
+  return { next, warnings };
+}
+
 const TOOLS = [
   {
     name: 'voice_setup',
@@ -421,7 +862,39 @@ const TOOLS = [
   },
   {
     name: 'voice_status',
-    description: 'zcode-voice diagnostics: engine, model, ffmpeg, active recording.',
+    description: 'zcode-voice diagnostics: engine, model, ffmpeg, resolved paths, active recording.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'voice_settings_get',
+    description: 'Current settings (engine/model/ffmpeg sources, local paths, pinned versions), resolved paths and installed versions. Voice panel service tool.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'voice_settings_set',
+    description: 'Save settings from the Voice panel. Accepts {engine:{source,localPath,version}, model:{source,localPath,tokensPath}, ffmpeg:{source,localPath,version}}; source = auto | local | version. Returns validation errors without saving.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        engine: { type: 'object', properties: { source: { type: 'string' }, localPath: { type: 'string' }, version: { type: 'string' } } },
+        model: { type: 'object', properties: { source: { type: 'string' }, localPath: { type: 'string' }, tokensPath: { type: 'string' } } },
+        ffmpeg: { type: 'object', properties: { source: { type: 'string' }, localPath: { type: 'string' }, version: { type: 'string' } } },
+      },
+    },
+  },
+  {
+    name: 'voice_versions',
+    description: 'List installable versions with their SHA-256: target=engine (sherpa-onnx) or target=ffmpeg (BtbN builds). Cached for 6 hours; refresh=true forces a reload. Voice panel service tool.',
+    inputSchema: { type: 'object', properties: { target: { type: 'string' }, refresh: { type: 'boolean' } }, required: ['target'] },
+  },
+  {
+    name: 'voice_install',
+    description: 'Start installing target=engine|model|ffmpeg|all in the background (optional explicit version). Returns immediately; poll voice_install_status. Every download is verified against SHA-256.',
+    inputSchema: { type: 'object', properties: { target: { type: 'string' }, version: { type: 'string' } }, required: ['target'] },
+  },
+  {
+    name: 'voice_install_status',
+    description: 'Progress of the background install: phase, bytes, total, pct, error, done. Voice panel service tool.',
     inputSchema: { type: 'object', properties: {} },
   },
 ];
@@ -442,24 +915,32 @@ async function callTool(name, args) {
     try { writeFileSync(join(dataRoot(), 'ui-probe.log'), new Date().toISOString() + ' ' + (args && args.data) + '\n', { flag: 'a' }); } catch { }
     return { logged: true };
   }
-  if (name === 'voice_status') {
-    const custom = Boolean(
-      (process.env.ZCODE_VOICE_FFMPEG_URL || '').trim() && (process.env.ZCODE_VOICE_FFMPEG_SHA256 || '').trim()
-    );
-    return {
-      dataRoot: dataRoot(),
-      engine: existsSync(enginePath()) ? 'ok' : 'missing (voice_setup)',
-      model: existsSync(modelPath()) ? 'ok' : 'missing (voice_setup)',
-      ffmpeg: (await findFfmpeg().catch(() => null)) ? 'ok' : 'will be downloaded on first recording',
-      ffmpegSource: (process.env.ZCODE_VOICE_FFMPEG_PATH || '').trim()
-        ? 'path from settings: ' + process.env.ZCODE_VOICE_FFMPEG_PATH.trim()
-        : custom ? 'settings: ' + process.env.ZCODE_VOICE_FFMPEG_URL.trim() : 'built-in pin: ' + FFMPEG_TAG,
-      ffmpegSha256: ffmpegSource().sha,
-      recording: rec && rec.child ? 'active' : 'idle',
-      rms: rec && rec.child ? tailRms(rec.raw, 6400) : 0,
-      panel: 'New tab -> App plugins -> Voice',
-    };
+  if (name === 'voice_status') return statusSnapshot();
+  if (name === 'voice_settings_get') {
+    const snap = await statusSnapshot();
+    return { settings: readSettings(), effective: snap.sources, resolved: snap.paths, installed: snap.installed, builtin: snap.builtin, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg }, settingsPath: snap.settingsPath };
   }
+  if (name === 'voice_settings_set') {
+    const v = validateSettings(args || {});
+    if (v.error) return { ok: false, error: v.error };
+    writeSettings(v.next);
+    micDevice = null;
+    const snap = await statusSnapshot();
+    return { ok: true, warnings: v.warnings || [], settings: v.next, resolved: snap.paths, installed: snap.installed, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg } };
+  }
+  if (name === 'voice_versions') {
+    const target = String((args && args.target) || '').trim();
+    const force = Boolean(args && args.refresh);
+    if (target === 'engine') return { target, versions: await listEngineVersions(force) };
+    if (target === 'ffmpeg') return { target, versions: await listFfmpegVersions(force) };
+    throw new Error('target должен быть engine или ffmpeg');
+  }
+  if (name === 'voice_install') {
+    const target = String((args && args.target) || '').trim();
+    if (!['engine', 'model', 'ffmpeg', 'all'].includes(target)) throw new Error('target: engine | model | ffmpeg | all');
+    return startJob(target, { version: (args && args.version) || '' });
+  }
+  if (name === 'voice_install_status') return jobSnapshot();
   throw new Error('unknown tool: ' + name);
 }
 
@@ -474,7 +955,7 @@ createInterface({ input: process.stdin, terminal: false }).on('line', (line) => 
       reply(id, {
         protocolVersion: (params && params.protocolVersion) || '2025-06-18',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'zcode-voice', version: '1.0.1' },
+        serverInfo: { name: 'zcode-voice', version: pluginVersion() },
       });
       break;
     case 'notifications/initialized':
@@ -522,10 +1003,15 @@ createInterface({ input: process.stdin, terminal: false }).on('line', (line) => 
 });
 process.on('disconnect', () => process.exit(0));
 
-// фоновая проверка установки при старте (не блокирует MCP)
+// фоновая проверка установки при старте (не блокирует MCP); не запускается,
+// если выбраны локальные пути и всё уже на месте
 (async () => {
   try {
-    if (!existsSync(enginePath()) || !existsSync(modelPath())) await setup();
+    const s = effectiveSettings();
+    const needEngine = s.engine.source !== 'local' && !existsSync(installedEnginePath());
+    const mp = modelPaths();
+    const needModel = !(existsSync(mp.model) && existsSync(mp.tokens));
+    if (needEngine || needModel) await setup();
   } catch (e) {
     try { writeFileSync(join(dataRoot(), 'server.log'), new Date().toISOString() + ' setup: ' + e.message + '\n', { flag: 'a' }); } catch { }
   }

@@ -22,15 +22,33 @@ Recognition is **fully local and offline** — the open SOTA model for Russian s
 
 ## Settings
 
-**Settings → Plugin Management → Installed → zcode-voice → Advanced.** Values are stored by ZCode in `~/.zcode/cli/config.json` (under `plugins`) and passed to the plugin server as environment variables.
+Everything is configured in the panel itself: **Voice panel → ⚙ Settings**. There are three components — engine, model, ffmpeg — and each one can be:
 
-| Field | Env | Default |
+| Source | What happens |
+|---|---|
+| **Auto** | the plugin downloads its built-in pinned build (verified by SHA-256) |
+| **Local build** | you point to your own files; nothing is downloaded, the plugin only checks they work |
+| **Specific version** | pick a version from the list → **Install**; the plugin resolves the asset and its SHA-256 from GitHub and downloads it |
+
+| Component | Local path to give | Version list |
 |---|---|---|
-| `ffmpeg_path` | `ZCODE_VOICE_FFMPEG_PATH` | empty — if set, this `ffmpeg.exe` is used and nothing is downloaded |
-| `ffmpeg_url` | `ZCODE_VOICE_FFMPEG_URL` | pinned BtbN build shipped with the release |
-| `ffmpeg_sha256` | `ZCODE_VOICE_FFMPEG_SHA256` | SHA-256 of that build |
+| Engine (`sherpa-onnx`) | `sherpa-onnx-offline.exe` or its folder | ✔ every release with `win-x64-shared-MD-Release` |
+| Model (`GigaAM v3`) | `model.int8.onnx` or a folder with model + `tokens.txt` | — (single model) |
+| `ffmpeg` | `ffmpeg.exe` (must support dshow) | ✔ every BtbN `win64-gpl` build |
 
-URL and SHA-256 are a pair: the plugin only accepts a custom pair when both are filled, and always verifies the hash — a mismatch aborts the download. Leave both empty to fall back to the built-in pin. Set `ffmpeg_path` if you already have an ffmpeg build with dshow (e.g. `winget install Gyan.FFmpeg`) — that skips the download entirely.
+Installs run in the background: the panel shows phase and `MB / MB (%)`. Every download is hashed while streaming and rejected on mismatch — a version is never "close enough". The list of versions is cached for 6 hours; `↻` refreshes it.
+
+Settings live in `<data dir>/settings.json` (Windows: `%LOCALAPPDATA%\zcode-voice`). The panel has priority; the Advanced fields below are the fallback for headless setups.
+
+**Settings → Plugin Management → Installed → zcode-voice → Advanced** (env vars for the plugin server):
+
+| Field | Env |
+|---|---|
+| `engine_path` | `ZCODE_VOICE_ENGINE_PATH` |
+| `model_path` | `ZCODE_VOICE_MODEL_PATH` |
+| `ffmpeg_path` | `ZCODE_VOICE_FFMPEG_PATH` |
+
+If you already have ffmpeg with dshow (e.g. `winget install Gyan.FFmpeg`), set `ffmpeg_path` or `PATH` — the plugin uses it and downloads nothing.
 
 ## Usage
 
@@ -82,4 +100,10 @@ Third-party components are downloaded at first run and keep their own licenses: 
 
 **Как пользоваться:** панель — «Record» → говорите → пауза → правьте → «To chat» или «Copy»; либо `/voice` → говорите → пауза → текст сам встанет вашим сообщением; расшифровать WAV или продиагностировать — просто попросите агента (инструменты `voice_transcribe` и `voice_status`).
 
-**Настройки:** **Settings → Plugin Management → Installed → zcode-voice → Advanced** — `ffmpeg_path` (свой ffmpeg.exe, тогда ничего не скачивается), `ffmpeg_url` + `ffmpeg_sha256` (закреплённая сборка и её хеш; проверка обязательна, пустая пара = встроенный пин).
+**Настройки — прямо в панели:** вкладка **⚙ Settings**. Для каждого компонента (движок sherpa-onnx, модель GigaAM v3, ffmpeg) можно выбрать:
+
+- **Auto** — плагин скачивает свою закреплённую сборку с проверкой SHA-256;
+- **Локальная сборка** — путь к своим файлам (`sherpa-onnx-offline.exe` или папке, `model.int8.onnx` или папке с моделью, `ffmpeg.exe`); ничего не скачивается, плагин только проверяет работоспособность;
+- **Конкретная версия** — список версий с GitHub, кнопка **Install**: плагин сам находит нужный ассет и его SHA-256 и качает с прогрессом. Подмена хеша отменяет установку.
+
+Настройки хранятся в `<каталог данных>\settings.json` (Windows: `%LOCALAPPDATA%\zcode-voice`) и имеют приоритет над полями в **Advanced** (`engine_path`, `model_path`, `ffmpeg_path`) — те оставлены для headless-сценариев.
