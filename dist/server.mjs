@@ -1099,7 +1099,7 @@ async function statusSnapshot() {
   try {
     if (s.model.source === 'local' && s.model.localPath) {
       modelArgs(); // проверяет, что файлы на месте и семейство определяется
-      modelInfo = { ...modelInfo, preset: 'local', name: 'локальная модель', family: s.model.family, dir: s.model.localPath };
+      modelInfo = { ...modelInfo, preset: 'local', name: '', languages: [], family: s.model.family, dir: s.model.localPath };
       modelState = 'local';
     } else {
       const missing = preset.files.filter((f) => !existsSync(join(modelRoot(preset.id), f.name)));
@@ -1116,6 +1116,7 @@ async function statusSnapshot() {
   } catch (e) { ffmpegState = 'error: ' + e.message; }
 
   return {
+    version: pluginVersion(),
     dataRoot: dataRoot(),
     settingsPath: settingsPath(),
     panel: 'New tab -> App plugins -> Voice',
@@ -1304,7 +1305,7 @@ async function callTool(name, args) {
   }
   if (name === 'voice_settings_get') {
     const snap = await statusSnapshot();
-    return { settings: readSettings(), effective: snap.sources, resolved: snap.paths, installed: snap.installed, builtin: snap.builtin, modelInfo: snap.modelInfo, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg }, settingsPath: snap.settingsPath };
+    return { version: snap.version, settings: readSettings(), effective: snap.sources, resolved: snap.paths, installed: snap.installed, builtin: snap.builtin, modelInfo: snap.modelInfo, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg }, settingsPath: snap.settingsPath };
   }
   if (name === 'voice_settings_set') {
     const v = validateSettings(args || {});
@@ -1312,7 +1313,7 @@ async function callTool(name, args) {
     writeSettings(v.next);
     micDevice = null;
     const snap = await statusSnapshot();
-    return { ok: true, warnings: v.warnings || [], settings: v.next, resolved: snap.paths, installed: snap.installed, modelInfo: snap.modelInfo, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg } };
+    return { ok: true, warnings: v.warnings || [], version: snap.version, settings: v.next, resolved: snap.paths, installed: snap.installed, modelInfo: snap.modelInfo, state: { engine: snap.engine, model: snap.model, ffmpeg: snap.ffmpeg } };
   }
   if (name === 'voice_versions') {
     const target = String((args && args.target) || '').trim();

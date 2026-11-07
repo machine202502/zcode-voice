@@ -58,6 +58,12 @@
   .msg.ok { color: #6fcf97; } .msg.err { color: #ffb4b4; }
   .langrow { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 11.5px; color: var(--dim); }
   .langrow select { width: auto; flex: 0 0 auto; }
+  .about { margin-top: 12px; padding-top: 10px; border-top: 1px solid #3a3a3a; font-size: 11.5px; color: var(--dim); line-height: 1.6; }
+  .about a { color: var(--accent); text-decoration: none; }
+  .about a:hover { text-decoration: underline; }
+  .brand { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .brand img { width: 22px; height: 22px; border-radius: 6px; }
+  .brand span { font-size: 13px; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -67,6 +73,7 @@
   </div>
 
   <div class="card" id="viewRec">
+    <div class="brand"><img id="brandIcon" src="data:image/png;base64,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" alt=""><span>ZCode Voice</span></div>
     <button id="micBtn">● Record</button>
     <div id="bar"><div></div></div>
     <div id="state"><span id="stateText"></span><canvas id="wave"></canvas></div>
@@ -101,6 +108,7 @@
       <button id="saveBtn" data-i18n="save">Save settings</button>
     </div>
     <div class="hint" id="pathHint"></div>
+    <div class="about" id="aboutBox"></div>
   </div>
 
 <script>
@@ -137,6 +145,8 @@ const I18N = {
     famNemo: 'NeMo CTC (GigaAM and others)', famSenseVoice: 'SenseVoice', famWhisper: 'Whisper',
     famParaformer: 'Paraformer', famTransducer: 'Transducer (encoder/decoder/joiner)',
     famTeleSpeech: 'TeleSpeech CTC', famFunasr: 'FunASR-nano (Qwen3)',
+    aboutVersion: 'Version', aboutRepo: 'Source code and updates on GitHub',
+    aboutVoice: 'Also for Windows: Voice Button — a standalone offline dictation app',
   },
   ru: {
     tabRecord: '🎙 Диктовка', tabSettings: '⚙ Настройки', uiLang: 'Интерфейс',
@@ -168,6 +178,8 @@ const I18N = {
     famNemo: 'NeMo CTC (GigaAM и другие)', famSenseVoice: 'SenseVoice', famWhisper: 'Whisper',
     famParaformer: 'Paraformer', famTransducer: 'Transducer (encoder/decoder/joiner)',
     famTeleSpeech: 'TeleSpeech CTC', famFunasr: 'FunASR-nano (Qwen3)',
+    aboutVersion: 'Версия', aboutRepo: 'Исходный код и обновления на GitHub',
+    aboutVoice: 'Ещё для Windows: Voice Button — отдельное приложение диктовки офлайн',
   },
   zh: {
     tabRecord: '🎙 录音', tabSettings: '⚙ 设置', uiLang: '界面语言',
@@ -199,6 +211,8 @@ const I18N = {
     famNemo: 'NeMo CTC（GigaAM 等）', famSenseVoice: 'SenseVoice', famWhisper: 'Whisper',
     famParaformer: 'Paraformer', famTransducer: 'Transducer（encoder/decoder/joiner）',
     famTeleSpeech: 'TeleSpeech CTC', famFunasr: 'FunASR-nano（Qwen3）',
+    aboutVersion: '版本', aboutRepo: 'GitHub 上的源代码与更新',
+    aboutVoice: 'Windows 另有：Voice Button — 独立的离线听写应用',
   },
 };
 let LANG = 'en';
@@ -283,8 +297,9 @@ function setBtn(text, enabled, active) {
   micBtn.disabled = !enabled;
   micBtn.classList.toggle('on', active);
 }
-// копировать/в чат/очистить недоступны, пока идёт цикл записи - защита текста
-function setRowEnabled(on) { copyBtn.disabled = chatBtn.disabled = clearBtn.disabled = !on; }
+// копировать/очистить недоступны, пока идёт цикл записи - защита текста.
+// «В чат» доступна всегда: нажатие во время записи останавливает её и отправляет текст.
+function setRowEnabled(on) { copyBtn.disabled = clearBtn.disabled = !on; }
 // фейковый прогресс: плавно к toPct% за ms (старт микрофона / сохранение)
 let barTimer = null;
 function fakeBar(toPct, ms) {
@@ -455,19 +470,23 @@ $('copyBtn').addEventListener('click', async () => {
 $('clearBtn').addEventListener('click', () => { $('text').value = ''; });
 
 // «В чат»: отправка текста как сообщения пользователя через ui/message
-// (хост показывает модалку подтверждения - это его защита, обойти нельзя)
+// (хост показывает модалку подтверждения - это его защита, обойти нельзя).
+// Если идёт запись — сначала останавливаем её с полным распознаванием,
+// забираем текст и очищаем поле.
 chatBtn.addEventListener('click', async () => {
-  const text = $('text').value.trim();
-  if (!text) { err(t('emptyField')); return; }
+  if (chatBtn.disabled) return;
   chatBtn.disabled = true;
   try {
+    if (recording) await endDictation(false);
+    const text = $('text').value.trim();
+    if (!text) { err(t('emptyField')); return; }
     await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
     $('text').value = ''; // сообщение ушло в чат - освобождаем поле
   } catch (e) {
     const msg = e && e.message ? e.message : String(e);
     if (!/отмен|cancel|dismiss|отклон/i.test(msg)) err(t('sendFailed') + msg);
   } finally {
-    chatBtn.disabled = recording; // разблокировать, если цикл записи не идёт
+    chatBtn.disabled = false;
   }
 });
 
@@ -485,6 +504,23 @@ let snap = null;
 let CATALOG = null;   // { models: [...], families: [...] }
 let jobTimer = null;
 let msgTimer = null;
+let pluginVersion = '';
+const REPO_URL = 'https://github.com/machine202502/zcode-voice';
+const VOICE_BUTTON_URL = 'https://machine202502.github.io/voice-button/';
+
+function renderAbout() {
+  const box = $('aboutBox');
+  if (!box) return;
+  box.innerHTML = '';
+  if (pluginVersion) box.appendChild(el('div', null, t('aboutVersion') + ' ' + pluginVersion));
+  const line = (href, label) => {
+    const d = el('div');
+    d.appendChild(el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label));
+    return d;
+  };
+  box.appendChild(line(REPO_URL, t('aboutRepo')));
+  box.appendChild(line(VOICE_BUTTON_URL, t('aboutVoice')));
+}
 
 function fmtSize(n) {
   if (!n) return '';
@@ -716,6 +752,8 @@ function renderSettings(data) {
   }
   $('pathHint').textContent = t('dataPath') + (data.settingsPath || '');
   $('uiLang').value = LANG;
+  pluginVersion = data.version || pluginVersion;
+  renderAbout();
   syncVisibility();
 }
 
@@ -850,6 +888,7 @@ function applyLang(lang) {
   buildSections();
   if (CATALOG) applyCatalog();
   if (snap) renderSettings(snap);
+  else renderAbout();
 }
 
 async function setLang(lang, persist) {

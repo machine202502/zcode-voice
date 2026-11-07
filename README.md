@@ -1,6 +1,11 @@
+<img src="icon.png" width="88" align="right" alt="zcode-voice">
+
 # zcode-voice
 
 Voice input plugin for [ZCode](https://z.ai): a dictation panel and a `/voice` command. Speak → get text → send it straight to the chat.
+
+- Source code and updates: **https://github.com/machine202502/zcode-voice**
+- Need dictation outside ZCode? **[Voice Button](https://machine202502.github.io/voice-button/)** — a standalone offline dictation app for Windows (tray button, clipboard, MIT).
 
 Recognition is **fully local and offline** via [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) on CPU. No GPU, no internet, no cloud APIs.
 
@@ -109,6 +114,9 @@ Third-party components are downloaded at first run and keep their own licenses: 
 ## 🇷🇺 Русский
 
 Голосовой ввод для ZCode: панель диктовки и команда `/voice`. Говоришь → получаешь текст → отправляешь прямо в чат.
+
+- Исходный код и обновления: **https://github.com/machine202502/zcode-voice**
+- Нужна диктовка вне ZCode? **[Voice Button](https://machine202502.github.io/voice-button/)** — отдельное приложение диктовки для Windows: кнопка в трее, текст в буфер обмена, MIT.
 
 Распознавание **полностью локальное и офлайн** через [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) на CPU. Без GPU, без интернета, без облачных API.
 
