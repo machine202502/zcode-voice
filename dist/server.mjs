@@ -167,7 +167,6 @@ const FFMPEG_TAG = 'autobuild-2026-11-07-12-47';
 const FFMPEG_ASSET = 'ffmpeg-N-128560-g967f0ffb10-win64-gpl.zip';
 const FFMPEG_SHA = 'a0dfabeda2b42971e40f8deb9c47e006ba1cf68c31ff7827a542a2062c815da1';
 const FFMPEG_URL = `https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_TAG}/${FFMPEG_ASSET}`;
-const FFMPEG_HINT = 'Установите ffmpeg вручную (winget install --id Gyan.FFmpeg) или укажите путь к своему ffmpeg.exe в настройках плагина.';
 const MAX_RECORD_SEC = 180;
 const GITHUB_API = 'https://api.github.com';
 const VERSIONS_TTL = 6 * 60 * 60 * 1000;
@@ -211,7 +210,103 @@ const DEFAULT_SETTINGS = {
   engine: { source: 'auto', localPath: '', version: '' },
   model: { source: 'auto', preset: DEFAULT_MODEL_ID, language: '', localPath: '', tokensPath: '', family: 'auto' },
   ffmpeg: { source: 'auto', localPath: '', version: '' },
+  ui: { language: '' }, // ru | en | zh; пусто — по языку хоста
 };
+const UI_LANGS = new Set(['', 'ru', 'en', 'zh']);
+
+// сообщения для интерфейса: язык берётся из настроек панели (settings.ui.language)
+const L10N = {
+  en: {
+    modelNotInstalled: 'Model {name} is not installed — open Voice → Settings and press Install',
+    localNoPath: 'no local model path set',
+    localNoFile: 'model folder has no file: {name} ({dir})',
+    localNoFamily: 'cannot detect the model type from the files — choose the type manually',
+    engineNoPath: 'no local sherpa-onnx path set',
+    engineNoExe: 'no {exe} in the folder: {path}',
+    engineMissing: 'Local sherpa-onnx not found: {path}',
+    fieldPathMissing: '{field}: path does not exist — {path}',
+    fieldString: '{field}: expected a string',
+    fieldSource: '{field}: must be auto, local or version',
+    modelSourceVersion: 'model.source: the model accepts auto or local',
+    unknownModel: 'model.preset: unknown model "{id}"',
+    unknownFamily: 'model.family: unknown family',
+    langCode: 'model.language: expected a language code (ru, en, zh, …)',
+    langUnsupported: 'model.language: {name} does not support "{lang}" (available: {list})',
+    uiLangBad: 'ui.language: ru, en, zh or empty',
+    modelPathKind: 'model.localPath: expected a .onnx file or a model folder',
+    ffmpegExe: 'ffmpeg.localPath: point to ffmpeg.exe, not a folder',
+    ffmpegNoDshow: 'ffmpeg from settings does not support dshow: {path}',
+    ffmpegMissing: 'ffmpeg not found at the configured path: {path}',
+    jobBusy: 'an install is already running — wait for it to finish',
+    ffmpegDownload: 'Could not download ffmpeg ({v}): {msg}. {hint}',
+    ffmpegHint: 'Install ffmpeg manually (winget install Gyan.FFmpeg) or set the path to ffmpeg.exe in Settings.',
+    engineNoExeArchive: 'sherpa-onnx-offline.exe was not found in the archive',
+    ffmpegNoExeArchive: 'ffmpeg.exe was not found in the archive',
+  },
+  ru: {
+    modelNotInstalled: 'Модель {name} не установлена — откройте Voice → Settings и нажмите Install',
+    localNoPath: 'не указан путь к локальной модели',
+    localNoFile: 'в папке модели нет файла: {name} ({dir})',
+    localNoFamily: 'не удалось определить тип модели по файлам — выберите тип вручную',
+    engineNoPath: 'не указан путь к локальной сборке sherpa-onnx',
+    engineNoExe: 'в каталоге нет {exe}: {path}',
+    engineMissing: 'Локальный sherpa-onnx не найден: {path}',
+    fieldPathMissing: '{field}: путь не существует — {path}',
+    fieldString: '{field}: ожидается строка',
+    fieldSource: '{field}: допустимо auto, local или version',
+    modelSourceVersion: 'model.source: для модели допустимо auto или local',
+    unknownModel: 'model.preset: неизвестная модель «{id}»',
+    unknownFamily: 'model.family: неизвестное семейство',
+    langCode: 'model.language: ожидается код языка (ru, en, zh, …)',
+    langUnsupported: 'model.language: модель {name} не поддерживает «{lang}» (доступно: {list})',
+    uiLangBad: 'ui.language: допустимо ru, en, zh или пусто',
+    modelPathKind: 'model.localPath: ожидается .onnx файл или каталог с моделью',
+    ffmpegExe: 'ffmpeg.localPath: нужен путь к ffmpeg.exe, а не к каталогу',
+    ffmpegNoDshow: 'ffmpeg из настроек не поддерживает dshow: {path}',
+    ffmpegMissing: 'ffmpeg не найден по пути из настроек: {path}',
+    jobBusy: 'установка уже идёт — дождитесь завершения',
+    ffmpegDownload: 'Не удалось скачать ffmpeg ({v}): {msg}. {hint}',
+    ffmpegHint: 'Установите ffmpeg вручную (winget install Gyan.FFmpeg) или укажите путь к ffmpeg.exe в настройках.',
+    engineNoExeArchive: 'в архиве sherpa-onnx не нашлось sherpa-onnx-offline.exe',
+    ffmpegNoExeArchive: 'в архиве ffmpeg не нашлось ffmpeg.exe',
+  },
+  zh: {
+    modelNotInstalled: '模型 {name} 尚未安装 — 请打开 Voice → 设置 并点击“安装”',
+    localNoPath: '未指定本地模型路径',
+    localNoFile: '模型目录中缺少文件：{name}（{dir}）',
+    localNoFamily: '无法根据文件判断模型类型 — 请手动选择类型',
+    engineNoPath: '未指定本地 sherpa-onnx 路径',
+    engineNoExe: '目录中没有 {exe}：{path}',
+    engineMissing: '未找到本地 sherpa-onnx：{path}',
+    fieldPathMissing: '{field}：路径不存在 — {path}',
+    fieldString: '{field}：需要字符串',
+    fieldSource: '{field}：只能是 auto、local 或 version',
+    modelSourceVersion: 'model.source：模型只支持 auto 或 local',
+    unknownModel: 'model.preset：未知模型“{id}”',
+    unknownFamily: 'model.family：未知类型',
+    langCode: 'model.language：需要语言代码（ru、en、zh……）',
+    langUnsupported: 'model.language：模型 {name} 不支持“{lang}”（可用：{list}）',
+    uiLangBad: 'ui.language：只能是 ru、en、zh 或留空',
+    modelPathKind: 'model.localPath：需要 .onnx 文件或模型目录',
+    ffmpegExe: 'ffmpeg.localPath：请指向 ffmpeg.exe，而不是目录',
+    ffmpegNoDshow: '设置中的 ffmpeg 不支持 dshow：{path}',
+    ffmpegMissing: '未在设置的路径找到 ffmpeg：{path}',
+    jobBusy: '正在安装 — 请等待完成',
+    ffmpegDownload: '无法下载 ffmpeg（{v}）：{msg}。{hint}',
+    ffmpegHint: '请手动安装 ffmpeg（winget install Gyan.FFmpeg），或在设置中指定 ffmpeg.exe 的路径。',
+    engineNoExeArchive: '压缩包中没有 sherpa-onnx-offline.exe',
+    ffmpegNoExeArchive: '压缩包中没有 ffmpeg.exe',
+  },
+};
+
+function tr(key, vars) {
+  let lang = 'en';
+  try { lang = readSettings().ui.language || 'en'; } catch { }
+  const table = L10N[lang] || L10N.en;
+  let s = table[key] || L10N.en[key] || key;
+  if (vars) for (const k of Object.keys(vars)) s = s.split('{' + k + '}').join(String(vars[k]));
+  return s;
+}
 const SOURCES = new Set(['auto', 'local', 'version']);
 
 function cloneSettings() { return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)); }
@@ -225,10 +320,12 @@ function readSettings() {
   const s = cloneSettings();
   try {
     const raw = readJson(settingsPath());
-    for (const key of ['engine', 'model', 'ffmpeg']) {
+    for (const key of ['engine', 'model', 'ffmpeg', 'ui']) {
       if (raw && raw[key] && typeof raw[key] === 'object') Object.assign(s[key], raw[key]);
     }
   } catch { }
+  if (typeof s.ui.language !== 'string') s.ui.language = '';
+  if (!UI_LANGS.has(s.ui.language)) s.ui.language = '';
   for (const key of ['engine', 'model', 'ffmpeg']) {
     if (!SOURCES.has(s[key].source)) s[key].source = 'auto';
     if (key === 'model' && s[key].source === 'version') s[key].source = 'auto';
@@ -466,7 +563,7 @@ async function installEngine(version, opts = {}) {
   await spawnRun(tar, ['-xf', archive, '-C', extract]);
   const copied = walkCopy(extract, join(dataRoot(), 'bin'));
   try { rmSync(archive, { force: true }); rmSync(extract, { recursive: true, force: true }); } catch { }
-  if (!copied || !existsSync(installedEnginePath())) throw new Error('в архиве sherpa-onnx не нашлось sherpa-onnx-offline.exe');
+  if (!copied || !existsSync(installedEnginePath())) throw new Error(tr('engineNoExeArchive'));
   writeInstalled({ engine: { version: asset.version, sha256: asset.sha256, asset: asset.asset, installedAt: new Date().toISOString(), files: copied } });
   return { engine: 'ok', version: asset.version };
 }
@@ -520,7 +617,7 @@ async function installFfmpeg(version, opts = {}) {
     phase(`скачивание ffmpeg ${asset.version}`);
     await downloadStream(asset.url, zip, asset.sha256, progressFn(`скачивание ffmpeg ${asset.version}`));
   } catch (e) {
-    throw new Error(`Не удалось скачать ffmpeg (${asset.version}): ${e.message}. ${FFMPEG_HINT}`);
+    throw new Error(tr('ffmpegDownload', { v: asset.version, msg: e.message, hint: tr('ffmpegHint') }));
   }
   phase('распаковка ffmpeg');
   const tar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
@@ -534,7 +631,7 @@ async function installFfmpeg(version, opts = {}) {
     }
   };
   walk(extract);
-  if (!exe) throw new Error('в архиве ffmpeg не нашлось ffmpeg.exe');
+  if (!exe) throw new Error(tr('ffmpegNoExeArchive'));
   mkdirSync(join(dataRoot(), 'bin'), { recursive: true });
   writeFileSync(installedFfmpegPath(), readFileSync(exe));
   try { rmSync(zip, { force: true }); rmSync(extract, { recursive: true, force: true }); } catch { }
@@ -574,7 +671,7 @@ function installTarget(target, opts = {}, jobRef = null) {
 }
 
 function startJob(target, opts) {
-  if (job && !job.done) throw new Error('установка уже идёт — дождитесь завершения');
+  if (job && !job.done) throw new Error(tr('jobBusy'));
   const j = {
     target, version: (opts && opts.version) || '',
     phase: 'подготовка', pct: 0, bytes: 0, total: 0,
@@ -592,11 +689,12 @@ function startJob(target, opts) {
 
 // ================= разрешение путей =================
 function resolveLocalEngine(p) {
-  if (!p) throw new Error('не указан путь к локальной сборке sherpa-onnx');
+  if (!p) throw new Error(tr('engineNoPath'));
   const st = statSync(p);
   if (st.isDirectory()) {
-    const exe = join(p, IS_WIN ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline');
-    if (!existsSync(exe)) throw new Error(`в каталоге нет ${IS_WIN ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline'}: ${p}`);
+    const name = IS_WIN ? 'sherpa-onnx-offline.exe' : 'sherpa-onnx-offline';
+    const exe = join(p, name);
+    if (!existsSync(exe)) throw new Error(tr('engineNoExe', { exe: name, path: p }));
     return exe;
   }
   return p;
@@ -618,7 +716,7 @@ function detectFamily(files) {
 }
 
 function localModelArgs(p, family, lang) {
-  if (!p) throw new Error('не указан путь к локальной модели');
+  if (!p) throw new Error(tr('localNoPath'));
   const st = statSync(p);
   const dir = st.isDirectory() ? p : dirname(p);
   const files = readdirSync(dir).filter((f) => /\.(onnx|txt)$/i.test(f));
@@ -630,7 +728,7 @@ function localModelArgs(p, family, lang) {
   };
   const fam = family && family !== 'auto' ? family : detectFamily(files);
   const P = (f) => join(dir, f);
-  const need = (name, val) => { if (!val) throw new Error(`в папке модели нет файла: ${name} (${dir})`); return P(val); };
+  const need = (name, val) => { if (!val) throw new Error(tr('localNoFile', { name, dir })); return P(val); };
 
   switch (fam) {
     case 'whisper':
@@ -669,7 +767,7 @@ function localModelArgs(p, family, lang) {
     case 'nemo-ctc':
       return [`--nemo-ctc-model=${need('*.onnx', single())}`, `--tokens=${need('tokens.txt', tok)}`];
     default:
-      throw new Error('не удалось определить тип модели по файлам — выберите семейство вручную (nemo-ctc / sense-voice / whisper / paraformer / transducer)');
+      throw new Error(tr('localNoFamily'));
   }
 }
 
@@ -680,7 +778,7 @@ function modelArgs() {
   const preset = modelById(s.preset) || modelById(DEFAULT_MODEL_ID);
   const dir = modelRoot(preset.id);
   const missing = preset.files.filter((f) => !existsSync(join(dir, f.name)));
-  if (missing.length) throw new Error(`модель ${preset.name} не установлена — откройте Voice → Settings и нажмите Install`);
+  if (missing.length) throw new Error(tr('modelNotInstalled', { name: preset.name }));
   return preset.arg(dir, s.language || '');
 }
 
@@ -763,9 +861,9 @@ async function hasDshow(ffmpeg) {
 async function findFfmpeg() {
   const s = effectiveSettings().ffmpeg;
   if (s.source === 'local' && s.localPath) {
-    if (!existsSync(s.localPath)) throw new Error(`ffmpeg не найден по пути из настроек: ${s.localPath}`);
+    if (!existsSync(s.localPath)) throw new Error(tr('ffmpegMissing', { path: s.localPath }));
     if (await hasDshow(s.localPath)) return s.localPath;
-    throw new Error(`ffmpeg из настроек не поддерживает dshow: ${s.localPath}`);
+    throw new Error(tr('ffmpegNoDshow', { path: s.localPath }));
   }
   const local = installedFfmpegPath();
   if (existsSync(local) && (await hasDshow(local))) return local;
@@ -1040,48 +1138,53 @@ function validateSettings(patch) {
     const p = patch && patch[key];
     if (!p || typeof p !== 'object') continue;
     if (p.source != null) {
-      if (!SOURCES.has(p.source)) return { error: `${key}.source: допустимо auto, local или version` };
-      if (key === 'model' && p.source === 'version') return { error: 'model.source: для модели допустимо auto или local' };
+      if (!SOURCES.has(p.source)) return { error: tr('fieldSource', { field: `${key}.source` }) };
+      if (key === 'model' && p.source === 'version') return { error: tr('modelSourceVersion') };
       next[key].source = p.source;
     }
     for (const f of ['localPath', 'version', 'tokensPath', 'preset', 'language', 'family']) {
       if (p[f] == null) continue;
-      if (typeof p[f] !== 'string') return { error: `${key}.${f}: ожидается строка` };
+      if (typeof p[f] !== 'string') return { error: tr('fieldString', { field: `${key}.${f}` }) };
       next[key][f] = p[f].trim();
     }
   }
-  if (!modelById(next.model.preset)) return { error: `model.preset: неизвестная модель «${next.model.preset}»` };
-  if (!LOCAL_FAMILIES.some((f) => f.id === next.model.family)) return { error: 'model.family: неизвестное семейство' };
+  if (patch && patch.ui && typeof patch.ui === 'object' && typeof patch.ui.language === 'string') {
+    const lang = patch.ui.language.trim();
+    if (!UI_LANGS.has(lang)) return { error: tr('uiLangBad') };
+    next.ui.language = lang;
+  }
+  if (!modelById(next.model.preset)) return { error: tr('unknownModel', { id: next.model.preset }) };
+  if (!LOCAL_FAMILIES.some((f) => f.id === next.model.family)) return { error: tr('unknownFamily') };
   if (next.model.language === 'auto') next.model.language = ''; // «auto» = определять по модели
-  if (next.model.language && !/^[a-z]{2,3}$/.test(next.model.language)) return { error: 'model.language: ожидается код языка (ru, en, zh, …)' };
+  if (next.model.language && !/^[a-z]{2,3}$/.test(next.model.language)) return { error: tr('langCode') };
   if (next.model.language && next.model.preset && !String(next.model.preset).startsWith('local')) {
     const preset = modelById(next.model.preset);
     if (preset && !preset.languages.includes(next.model.language)) {
-      return { error: `model.language: модель ${preset.name} не поддерживает «${next.model.language}» (доступно: ${preset.languages.join(', ')})` };
+      return { error: tr('langUnsupported', { name: preset.name, lang: next.model.language, list: preset.languages.join(', ') }) };
     }
   }
   for (const key of ['engine', 'ffmpeg']) {
     if (next[key].version && !/^[A-Za-z0-9._:-]{1,64}$/.test(next[key].version)) {
-      return { error: `${key}.version: недопустимые символы` };
+      return { error: tr('fieldString', { field: `${key}.version` }) };
     }
   }
   if (next.engine.source === 'local' && next.engine.localPath) {
-    if (!existsSync(next.engine.localPath)) return { error: `engine.localPath: путь не существует — ${next.engine.localPath}` };
+    if (!existsSync(next.engine.localPath)) return { error: tr('fieldPathMissing', { field: 'engine.localPath', path: next.engine.localPath }) };
     try { resolveLocalEngine(next.engine.localPath); } catch (e) { return { error: `engine.localPath: ${e.message}` }; }
   }
   if (next.engine.source === 'local' && !next.engine.localPath) warnings.push('engine: выбран локальный источник, но путь пуст — будет использована установленная сборка');
   if (next.model.source === 'local' && next.model.localPath) {
-    if (!existsSync(next.model.localPath)) return { error: `model.localPath: путь не существует — ${next.model.localPath}` };
+    if (!existsSync(next.model.localPath)) return { error: tr('fieldPathMissing', { field: 'model.localPath', path: next.model.localPath }) };
     const st = statSync(next.model.localPath);
-    if (!st.isDirectory() && !/\.onnx$/i.test(next.model.localPath)) return { error: 'model.localPath: ожидается .onnx файл или каталог с моделью' };
-    if (next.model.tokensPath && !existsSync(next.model.tokensPath)) return { error: `model.tokensPath: путь не существует — ${next.model.tokensPath}` };
+    if (!st.isDirectory() && !/\.onnx$/i.test(next.model.localPath)) return { error: tr('modelPathKind') };
+    if (next.model.tokensPath && !existsSync(next.model.tokensPath)) return { error: tr('fieldPathMissing', { field: 'model.tokensPath', path: next.model.tokensPath }) };
     try { localModelArgs(next.model.localPath, next.model.family, next.model.language); }
     catch (e) { return { error: `model.localPath: ${e.message}` }; }
   }
   if (next.model.source === 'local' && !next.model.localPath) warnings.push('model: выбран локальный источник, но путь пуст — будет использована скачанная модель');
   if (next.ffmpeg.source === 'local' && next.ffmpeg.localPath) {
-    if (!existsSync(next.ffmpeg.localPath)) return { error: `ffmpeg.localPath: путь не существует — ${next.ffmpeg.localPath}` };
-    if (statSync(next.ffmpeg.localPath).isDirectory()) return { error: 'ffmpeg.localPath: нужен путь к ffmpeg.exe, а не к каталогу' };
+    if (!existsSync(next.ffmpeg.localPath)) return { error: tr('fieldPathMissing', { field: 'ffmpeg.localPath', path: next.ffmpeg.localPath }) };
+    if (statSync(next.ffmpeg.localPath).isDirectory()) return { error: tr('ffmpegExe') };
   }
   if (next.ffmpeg.source === 'local' && !next.ffmpeg.localPath) warnings.push('ffmpeg: выбран локальный источник, но путь пуст — будет использован установленный');
   return { next, warnings };

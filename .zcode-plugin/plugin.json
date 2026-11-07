@@ -1,6 +1,6 @@
 ﻿{
   "name": "zcode-voice",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "license": "MIT",
   "commands": "./commands",
   "description": "Голосовой ввод ZCode: панель Voice (App plugins). Запись ведёт серверная часть плагина (ffmpeg), панель показывает прогресс и редактируемый текст. Офлайн-распознавание sherpa-onnx: русский, английский, китайский и другие языки; выбор модели (GigaAM, SenseVoice, Whisper, Paraformer, FunASR-nano/Qwen3) или локальной ONNX-модели.",

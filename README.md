@@ -22,6 +22,7 @@ Any other ONNX model supported by `sherpa-onnx-offline` can be pointed to as a l
 - ⤴ **To chat** — sends the recognized text as your chat message in one click (the host asks for confirmation — by design)
 - 💬 **`/voice` command** — hands-free dictation right in the chat: records, auto-stops after a pause, and the recognized text becomes your message
 - 🤫 End of phrase detection: adaptive silence threshold (background calibration), auto-stop after 1.5 s of silence, 8 s no-speech timeout
+- 🌍 **UI in English, Russian and Chinese** — picked from the host locale, switchable in Settings
 - 🔒 Private: audio never leaves your machine
 - 🪟 Windows (server-side recording via ffmpeg dshow)
 
@@ -51,6 +52,8 @@ Everything is configured in the panel itself: **Voice panel → ⚙ Settings**. 
 For a local model, pick its **type** if the file names do not make it obvious: `nemo-ctc`, `sense-voice`, `whisper`, `paraformer`, `transducer`, `telespeech`, `funasr-nano`. `whisper` and `transducer` are detected automatically from `encoder`/`decoder`/`joiner` in the file names.
 
 Installs run in the background: the panel shows phase and `MB / MB (%)`. Every download is hashed while streaming and rejected on mismatch — a version is never "close enough". The list of versions is cached for 6 hours; `↻` refreshes it.
+
+The panel itself is localized: **English, Russian, Chinese**. The language comes from the ZCode locale and can be switched at the bottom of the Settings tab; the choice is stored in `settings.json` and is also used for the plugin's own messages.
 
 Settings live in `<data dir>/settings.json` (Windows: `%LOCALAPPDATA%\zcode-voice`). The panel has priority; the Advanced fields below are the fallback for headless setups.
 
@@ -121,7 +124,7 @@ Third-party components are downloaded at first run and keep their own licenses: 
 
 Любую другую ONNX-модель, которую понимает `sherpa-onnx-offline`, можно подключить как локальную папку (NeMo CTC, SenseVoice, Whisper, Paraformer, Transducer, TeleSpeech, FunASR-nano).
 
-**Возможности:** панель Voice с живой индикацией уровня и цветным прогрессом; кнопка «To chat» отправляет текст сообщением в чат; команда `/voice` — диктовка без рук прямо в чат с автостановкой по тишине; адаптивный порог шума; аудио не покидает машину.
+**Возможности:** панель Voice с живой индикацией уровня и цветным прогрессом; кнопка «To chat» отправляет текст сообщением в чат; команда `/voice` — диктовка без рук прямо в чат с автостановкой по тишине; адаптивный порог шума; аудио не покидает машину; **интерфейс на русском, английском и китайском** (язык берётся из ZCode, переключается в настройках).
 
 **Установка:**
 1. `git clone https://github.com/machine202502/zcode-voice.git`
@@ -136,5 +139,7 @@ Third-party components are downloaded at first run and keep their own licenses: 
 - **Auto** — плагин скачивает выбранную модель/сборку с проверкой SHA-256 (у модели можно выбрать язык распознавания);
 - **Локальная сборка** — путь к своим файлам (`sherpa-onnx-offline.exe` или папке, папке с моделью, `ffmpeg.exe`); ничего не скачивается, плагин только проверяет работоспособность. Для локальной модели при неочевидных именах файлов укажите тип: nemo-ctc / sense-voice / whisper / paraformer / transducer / telespeech / funasr-nano (whisper и transducer определяются сами);
 - **Конкретная версия** — список версий с GitHub, кнопка **Install**: плагин сам находит нужный ассет и его SHA-256 и качает с прогрессом. Подмена хеша отменяет установку.
+
+Язык интерфейса панели — **русский / английский / китайский**: подхватывается из локали ZCode и переключается внизу вкладки «Настройки»; выбор хранится в `settings.json` и используется также для сообщений плагина.
 
 Настройки хранятся в `<каталог данных>\settings.json` (Windows: `%LOCALAPPDATA%\zcode-voice`) и имеют приоритет над полями в **Advanced** (`engine_path`, `model_path`, `ffmpeg_path`) — те оставлены для headless-сценариев.

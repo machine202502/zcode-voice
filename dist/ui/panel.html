@@ -9,7 +9,6 @@
   * { box-sizing: border-box; }
   body { margin: 0; padding: 12px; font-family: 'Segoe UI', system-ui, sans-serif; background: transparent; color: var(--fg); font-size: 14px; }
   .card { background: var(--card); border-radius: 12px; padding: 14px; }
-  h1 { font-size: 14px; margin: 0 0 10px; font-weight: 600; }
   button { font: inherit; border: none; border-radius: 8px; padding: 9px 13px; cursor: pointer; background: #3a3a3a; color: var(--fg); }
   button:hover { opacity: .85; } button:disabled { opacity: .4; cursor: default; }
   #micBtn { width: 100%; font-size: 14px; font-weight: 600; padding: 13px; background: var(--red); color: #fff; }
@@ -38,7 +37,7 @@
   .sect { border-top: 1px solid #3a3a3a; padding-top: 10px; margin-top: 10px; }
   .sect:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
   .sect h2 { font-size: 12.5px; margin: 0 0 6px; font-weight: 600; color: var(--fg); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .sect h2 span.tag { font-weight: 400; font-size: 11px; color: var(--dim); }
+  .sect h2 span.tag { font-weight: 400; font-size: 11px; color: var(--dim); text-align: right; }
   .tag.ok { color: #6fcf97; } .tag.warn { color: var(--accent); } .tag.err { color: #ff8080; }
   select, input[type=text] { width: 100%; padding: 7px 8px; border-radius: 7px; border: 1px solid #444; background: #1f1f1f; color: var(--fg); font: inherit; font-size: 12.5px; }
   select:focus, input[type=text]:focus { outline: 1px solid var(--accent); }
@@ -47,7 +46,7 @@
   .hint { font-size: 11px; color: var(--dim); margin-top: 4px; line-height: 1.45; }
   .mini { display: flex; gap: 6px; margin-top: 6px; }
   .mini button { padding: 7px 10px; font-size: 12px; flex: 0 0 auto; }
-  .mini input { flex: 1 1 auto; }
+  .mini select { flex: 1 1 auto; }
   #saveRow { display: flex; gap: 8px; margin-top: 12px; }
   #saveRow button { flex: 1; }
   #saveBtn { background: var(--blue); color: #fff; font-weight: 600; }
@@ -57,12 +56,14 @@
   #jobText { font-size: 11.5px; color: var(--dim); margin-top: 5px; line-height: 1.4; }
   .msg { font-size: 12px; margin-top: 8px; line-height: 1.45; }
   .msg.ok { color: #6fcf97; } .msg.err { color: #ffb4b4; }
+  .langrow { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 11.5px; color: var(--dim); }
+  .langrow select { width: auto; flex: 0 0 auto; }
 </style>
 </head>
 <body>
   <div class="tabs">
-    <button class="tab on" id="tabRec">🎙 Record</button>
-    <button class="tab" id="tabSet">⚙ Settings</button>
+    <button class="tab on" id="tabRec" data-i18n="tabRecord">🎙 Record</button>
+    <button class="tab" id="tabSet" data-i18n="tabSettings">⚙ Settings</button>
   </div>
 
   <div class="card" id="viewRec">
@@ -71,11 +72,11 @@
     <div id="state"><span id="stateText"></span><canvas id="wave"></canvas></div>
     <div id="errBox"></div>
     <div id="resultBox">
-      <textarea id="text" spellcheck="false" placeholder="Recognized text appears here; new recordings are appended"></textarea>
+      <textarea id="text" spellcheck="false"></textarea>
       <div class="row">
-        <button id="copyBtn">⧉ Copy</button>
-        <button id="chatBtn">⤴ To chat</button>
-        <button id="clearBtn">✕ Clear</button>
+        <button id="copyBtn" data-i18n="copy">⧉ Copy</button>
+        <button id="chatBtn" data-i18n="toChat">⤴ To chat</button>
+        <button id="clearBtn" data-i18n="clear">✕ Clear</button>
       </div>
     </div>
   </div>
@@ -87,19 +88,138 @@
       <div id="jobText"></div>
     </div>
     <div id="msgBox" class="msg"></div>
+    <div class="langrow">
+      <span data-i18n="uiLang">Interface</span>
+      <select id="uiLang">
+        <option value="ru">Русский</option>
+        <option value="en">English</option>
+        <option value="zh">中文</option>
+      </select>
+    </div>
     <div id="saveRow">
-      <button id="reloadBtn">↻ Reload</button>
-      <button id="saveBtn">Save settings</button>
+      <button id="reloadBtn" data-i18n="reload">↻ Reload</button>
+      <button id="saveBtn" data-i18n="save">Save settings</button>
     </div>
     <div class="hint" id="pathHint"></div>
   </div>
 
 <script>
 'use strict';
+// ============ i18n ============
+const I18N = {
+  en: {
+    tabRecord: '🎙 Record', tabSettings: '⚙ Settings', uiLang: 'Interface',
+    micRecord: '● Record', micStop: '■ Stop recording', micStarting: '● Starting microphone…', micTranscribing: '● Transcribing…',
+    placeholder: 'Recognized text appears here; new recordings are appended',
+    copy: '⧉ Copy', toChat: '⤴ To chat', clear: '✕ Clear',
+    noHost: 'No host connection — reopen the panel',
+    errEngine: ' — if the engine is not installed, open Settings and press Install',
+    emptyMic: 'Empty — the microphone produced no signal',
+    copyFailed: 'Copy failed', emptyField: 'Field is empty — nothing to send', sendFailed: 'Failed to send: ',
+    secEngine: 'Engine · sherpa-onnx', secModel: 'Model · speech recognition (ONNX)', secFfmpeg: 'ffmpeg',
+    source: 'Source', srcAuto: 'Auto — plugin downloads it', srcLocal: 'Local build (path)',
+    srcVersion: 'Specific version (download)', srcLocalModel: 'Local model (path)',
+    pathEngine: 'Path to sherpa-onnx-offline.exe or its folder',
+    pathModel: 'Path to a model folder or a .onnx file',
+    pathFfmpeg: 'Path to ffmpeg.exe',
+    model: 'Model', language: 'Recognition language', langAutoHint: 'auto — from the model (Whisper detects it itself)',
+    installModel: 'Install model', family: 'Model type', familyOptAuto: 'detect from files',
+    familyHint: 'auto — detect from file names (encoder/decoder/joiner)',
+    tokens: 'tokens.txt (optional, defaults next to the model)',
+    version: 'Version (empty = built-in pin)', versionPin: '— built-in pin —', refreshTitle: 'Refresh version list',
+    install: 'Install', versionsLoading: 'Asking GitHub for the list…',
+    versionsOk: 'Versions available: {n}. The choice is saved with Save settings.',
+    versionsFail: 'Could not load the list: ',
+    reload: '↻ Reload', save: 'Save settings', dataPath: 'Data: ',
+    statusReady: 'ready', statusLocal: 'local', statusMissing: 'not installed', statusError: 'error',
+    saved: 'Saved', loadFailed: 'Could not read settings: ', installFailed: 'Could not start the install: ',
+    installed: 'Installed: ', starting: 'starting…',
+    famNemo: 'NeMo CTC (GigaAM and others)', famSenseVoice: 'SenseVoice', famWhisper: 'Whisper',
+    famParaformer: 'Paraformer', famTransducer: 'Transducer (encoder/decoder/joiner)',
+    famTeleSpeech: 'TeleSpeech CTC', famFunasr: 'FunASR-nano (Qwen3)',
+  },
+  ru: {
+    tabRecord: '🎙 Диктовка', tabSettings: '⚙ Настройки', uiLang: 'Интерфейс',
+    micRecord: '● Записать', micStop: '■ Остановить', micStarting: '● Запуск микрофона…', micTranscribing: '● Распознавание…',
+    placeholder: 'Здесь появится распознанный текст; новые записи дописываются',
+    copy: '⧉ Копировать', toChat: '⤴ В чат', clear: '✕ Очистить',
+    noHost: 'Нет связи с хостом — откройте панель заново',
+    errEngine: ' — если движок не установлен, откройте Настройки и нажмите «Установить»',
+    emptyMic: 'Пусто — микрофон не дал сигнала',
+    copyFailed: 'Не удалось скопировать', emptyField: 'Поле пустое — нечего отправлять', sendFailed: 'Не удалось отправить: ',
+    secEngine: 'Движок · sherpa-onnx', secModel: 'Модель · распознавание (ONNX)', secFfmpeg: 'ffmpeg',
+    source: 'Источник', srcAuto: 'Авто — скачивает плагин', srcLocal: 'Локальная сборка (путь)',
+    srcVersion: 'Конкретная версия (скачать)', srcLocalModel: 'Локальная модель (путь)',
+    pathEngine: 'Путь к sherpa-onnx-offline.exe или его каталогу',
+    pathModel: 'Путь к каталогу с моделью или к .onnx',
+    pathFfmpeg: 'Путь к ffmpeg.exe',
+    model: 'Модель', language: 'Язык распознавания', langAutoHint: 'auto — язык по модели (Whisper определяет сам)',
+    installModel: 'Установить модель', family: 'Тип модели', familyOptAuto: 'определить по файлам',
+    familyHint: 'auto — определить по именам файлов (encoder/decoder/joiner)',
+    tokens: 'tokens.txt (необязательно, по умолчанию рядом с моделью)',
+    version: 'Версия (пусто = встроенный пин)', versionPin: '— встроенный пин —', refreshTitle: 'Обновить список версий',
+    install: 'Установить', versionsLoading: 'Запрашиваю список у GitHub…',
+    versionsOk: 'Доступно версий: {n}. Выбор сохраняется кнопкой «Сохранить».',
+    versionsFail: 'Список не получен: ',
+    reload: '↻ Обновить', save: 'Сохранить', dataPath: 'Данные: ',
+    statusReady: 'готово', statusLocal: 'локальная', statusMissing: 'не установлено', statusError: 'ошибка',
+    saved: 'Сохранено', loadFailed: 'Не удалось прочитать настройки: ', installFailed: 'Не удалось запустить установку: ',
+    installed: 'Установлено: ', starting: 'запуск…',
+    famNemo: 'NeMo CTC (GigaAM и другие)', famSenseVoice: 'SenseVoice', famWhisper: 'Whisper',
+    famParaformer: 'Paraformer', famTransducer: 'Transducer (encoder/decoder/joiner)',
+    famTeleSpeech: 'TeleSpeech CTC', famFunasr: 'FunASR-nano (Qwen3)',
+  },
+  zh: {
+    tabRecord: '🎙 录音', tabSettings: '⚙ 设置', uiLang: '界面语言',
+    micRecord: '● 开始录音', micStop: '■ 停止录音', micStarting: '● 正在启动麦克风…', micTranscribing: '● 正在识别…',
+    placeholder: '识别结果会显示在这里；新的录音会追加到末尾',
+    copy: '⧉ 复制', toChat: '⤴ 发送', clear: '✕ 清除',
+    noHost: '未连接到宿主，请重新打开面板',
+    errEngine: ' — 如果引擎未安装，请打开设置并点击“安装”',
+    emptyMic: '没有声音 — 麦克风没有信号',
+    copyFailed: '复制失败', emptyField: '内容为空，无法发送', sendFailed: '发送失败：',
+    secEngine: '引擎 · sherpa-onnx', secModel: '模型 · 语音识别（ONNX）', secFfmpeg: 'ffmpeg',
+    source: '来源', srcAuto: '自动 — 由插件下载', srcLocal: '本地构建（路径）',
+    srcVersion: '指定版本（下载）', srcLocalModel: '本地模型（路径）',
+    pathEngine: 'sherpa-onnx-offline.exe 或其目录的路径',
+    pathModel: '模型目录或 .onnx 文件的路径',
+    pathFfmpeg: 'ffmpeg.exe 的路径',
+    model: '模型', language: '识别语言', langAutoHint: 'auto — 由模型决定（Whisper 会自动识别）',
+    installModel: '安装模型', family: '模型类型', familyOptAuto: '根据文件判断',
+    familyHint: 'auto — 根据文件名判断（encoder/decoder/joiner）',
+    tokens: 'tokens.txt（可选，默认在模型目录中）',
+    version: '版本（留空 = 内置固定版本）', versionPin: '— 内置固定版本 —', refreshTitle: '刷新版本列表',
+    install: '安装', versionsLoading: '正在从 GitHub 获取列表…',
+    versionsOk: '可用版本：{n}。选择会在点击“保存”后生效。',
+    versionsFail: '无法获取列表：',
+    reload: '↻ 刷新', save: '保存', dataPath: '数据：',
+    statusReady: '就绪', statusLocal: '本地', statusMissing: '未安装', statusError: '错误',
+    saved: '已保存', loadFailed: '无法读取设置：', installFailed: '无法启动安装：',
+    installed: '已安装：', starting: '启动中…',
+    famNemo: 'NeMo CTC（GigaAM 等）', famSenseVoice: 'SenseVoice', famWhisper: 'Whisper',
+    famParaformer: 'Paraformer', famTransducer: 'Transducer（encoder/decoder/joiner）',
+    famTeleSpeech: 'TeleSpeech CTC', famFunasr: 'FunASR-nano（Qwen3）',
+  },
+};
+let LANG = 'en';
+let T = I18N.en;
+const t = (key, vars) => {
+  let s = (T[key] || I18N.en[key] || key);
+  if (vars) for (const k of Object.keys(vars)) s = s.split('{' + k + '}').join(vars[k]);
+  return s;
+};
+function pickLang(hostLocale) {
+  const raw = String(hostLocale || navigator.language || 'en').toLowerCase();
+  if (raw.startsWith('ru')) return 'ru';
+  if (raw.startsWith('zh')) return 'zh';
+  return 'en';
+}
+
 // ============ MCP App bridge ============
 let nextId = 1;
 const pending = new Map();
 let connected = false;
+let hostLocale = '';
 
 function post(msg) { window.parent.postMessage(msg, '*'); }
 function request(method, params) {
@@ -122,7 +242,7 @@ function scheduleReconnect() {
       await new Promise((r) => setTimeout(r, 2000));
     }
     reconnecting = false;
-    err('No host connection — reopen the tab');
+    err(t('noHost'));
   })();
 }
 
@@ -138,11 +258,13 @@ window.addEventListener('message', (ev) => {
 });
 
 async function connect() {
-  await request('ui/initialize', {
+  const res = await request('ui/initialize', {
     protocolVersion: '2025-06-18',
-    appInfo: { name: 'zcode-voice', version: '1.1.0' },
+    appInfo: { name: 'zcode-voice', version: '1.2.0' },
     appCapabilities: {},
   });
+  const ctx = (res && res.hostContext) || {};
+  hostLocale = ctx.locale || '';
   post({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} });
   connected = true;
 }
@@ -151,10 +273,11 @@ async function connect() {
 const $ = (id) => document.getElementById(id);
 const micBtn = $('micBtn'), copyBtn = $('copyBtn'), chatBtn = $('chatBtn'), clearBtn = $('clearBtn'), stateEl = $('state'), stateText = $('stateText'), errBox = $('errBox'), barEl = $('bar'), waveEl = $('wave');
 let recording = false, swStart = 0, uiTimer = null;
+let lastErr = '';
 
 function say(msg, rec) { stateText.textContent = msg; stateEl.classList.toggle('rec', !!rec); }
-function err(msg) { errBox.style.display = 'block'; errBox.textContent = '✗ ' + msg; }
-function errClear() { errBox.style.display = 'none'; }
+function err(msg) { lastErr = msg; errBox.style.display = 'block'; errBox.textContent = '✗ ' + msg; }
+function errClear() { lastErr = ''; errBox.style.display = 'none'; }
 function setBtn(text, enabled, active) {
   micBtn.textContent = text;
   micBtn.disabled = !enabled;
@@ -171,10 +294,10 @@ function fakeBar(toPct, ms) {
   el.style.width = '0%';
   const t0 = Date.now();
   barTimer = setInterval(() => {
-    const t = Math.min(1, (Date.now() - t0) / ms);
-    const eased = t * (2 - t);
+    const t2 = Math.min(1, (Date.now() - t0) / ms);
+    const eased = t2 * (2 - t2);
     el.style.width = (eased * toPct) + '%';
-    if (t >= 1) clearInterval(barTimer);
+    if (t2 >= 1) clearInterval(barTimer);
   }, 60);
 }
 function barPct(p) {
@@ -238,10 +361,10 @@ function extract(res) {
 
 // ============ сценарий: запись на серверной части ============
 async function beginDictation() {
-  if (recording || !connected) { if (!connected) say('No host connection — reopen the panel'); return; }
+  if (recording || !connected) { if (!connected) say(t('noHost')); return; }
   errClear();
   recording = true;
-  setBtn('● Starting microphone…', false, true);
+  setBtn(t('micStarting'), false, true);
   setRowEnabled(false);
   swStart = Date.now();
   say('');
@@ -251,14 +374,14 @@ async function beginDictation() {
     await callTool('voice_record_start', {});
   } catch (e) {
     recording = false;
-    setBtn('● Record', true, false);
+    setBtn(t('micRecord'), true, false);
     setRowEnabled(true);
     barPct(0);
     say('');
-    err(e.message + ' — if the engine is not installed, open Settings and press Install');
+    err(e.message + t('errEngine'));
     return;
   }
-  setBtn('■ Stop recording', true, true);
+  setBtn(t('micStop'), true, true);
   barColor('var(--accent)'); // запись — жёлтая полоса
   barPct(0);
   startWave();
@@ -274,7 +397,7 @@ async function endDictation(discard) {
   recording = false;
   clearInterval(uiTimer); uiTimer = null;
   stopWave();
-  setBtn('● Transcribing…', false, false);
+  setBtn(t('micTranscribing'), false, false);
   const recSec = Math.floor((Date.now() - swStart) / 1000);
   say('');
   // фейковый прогресс транскрибации: ~0.25 c на секунду аудио, минимум 1.2 c
@@ -297,14 +420,14 @@ async function endDictation(discard) {
       ta.scrollTop = ta.scrollHeight; // просто подводим скролл к свежему тексту
     } else {
       barPct(0);
-      err('Empty — the microphone produced no signal');
+      err(t('emptyMic'));
     }
   } catch (e) {
     barPct(0);
     say('');
     err(e.message);
   } finally {
-    setBtn('● Record', true, false);
+    setBtn(t('micRecord'), true, false);
     setRowEnabled(true);
   }
 }
@@ -326,7 +449,7 @@ $('copyBtn').addEventListener('click', async () => {
     try { ok = document.execCommand('copy'); } catch { ok = false; }
     ta.remove();
   }
-  if (!ok) err('Copy failed');
+  if (!ok) err(t('copyFailed'));
 });
 
 $('clearBtn').addEventListener('click', () => { $('text').value = ''; });
@@ -335,14 +458,14 @@ $('clearBtn').addEventListener('click', () => { $('text').value = ''; });
 // (хост показывает модалку подтверждения - это его защита, обойти нельзя)
 chatBtn.addEventListener('click', async () => {
   const text = $('text').value.trim();
-  if (!text) { err('Field is empty — nothing to send'); return; }
+  if (!text) { err(t('emptyField')); return; }
   chatBtn.disabled = true;
   try {
     await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
     $('text').value = ''; // сообщение ушло в чат - освобождаем поле
   } catch (e) {
     const msg = e && e.message ? e.message : String(e);
-    if (!/отмен|cancel|dismiss|отклон/i.test(msg)) err('Failed to send: ' + msg);
+    if (!/отмен|cancel|dismiss|отклон/i.test(msg)) err(t('sendFailed') + msg);
   } finally {
     chatBtn.disabled = recording; // разблокировать, если цикл записи не идёт
   }
@@ -350,10 +473,14 @@ chatBtn.addEventListener('click', async () => {
 
 // ============ настройки ============
 const SECTIONS = [
-  { key: 'engine', title: 'Engine · sherpa-onnx', pathLabel: 'Путь к sherpa-onnx-offline.exe или его каталогу', kind: 'engine' },
-  { key: 'model', title: 'Model · распознавание (ONNX)', pathLabel: 'Путь к каталогу с моделью или к .onnx', kind: 'model' },
-  { key: 'ffmpeg', title: 'ffmpeg', pathLabel: 'Путь к ffmpeg.exe', kind: 'ffmpeg' },
+  { key: 'engine', titleKey: 'secEngine', pathKey: 'pathEngine', kind: 'engine' },
+  { key: 'model', titleKey: 'secModel', pathKey: 'pathModel', kind: 'model' },
+  { key: 'ffmpeg', titleKey: 'secFfmpeg', pathKey: 'pathFfmpeg', kind: 'ffmpeg' },
 ];
+const FAMILY_LABELS = {
+  auto: 'familyOptAuto', 'nemo-ctc': 'famNemo', 'sense-voice': 'famSenseVoice', whisper: 'famWhisper',
+  paraformer: 'famParaformer', transducer: 'famTransducer', telespeech: 'famTeleSpeech', 'funasr-nano': 'famFunasr',
+};
 let snap = null;
 let CATALOG = null;   // { models: [...], families: [...] }
 let jobTimer = null;
@@ -361,7 +488,7 @@ let msgTimer = null;
 
 function fmtSize(n) {
   if (!n) return '';
-  return n >= 1048576 ? (n / 1048576).toFixed(0) + ' МБ' : Math.max(1, Math.round(n / 1024)) + ' КБ';
+  return n >= 1048576 ? (n / 1048576).toFixed(0) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 }
 
 function modelLabel(m) {
@@ -382,7 +509,7 @@ function applyCatalog() {
   for (const m of CATALOG.models) sel.appendChild(el('option', { value: m.id }, modelLabel(m)));
   const fam = $('model-family');
   fam.innerHTML = '';
-  for (const f of CATALOG.families || []) fam.appendChild(el('option', { value: f.id }, f.name));
+  for (const f of CATALOG.families || []) fam.appendChild(el('option', { value: f.id }, t(FAMILY_LABELS[f.id] || '') || f.name));
   syncLangOptions();
 }
 
@@ -395,7 +522,7 @@ function syncLangOptions() {
   for (const l of (m ? m.languages : [])) sel.appendChild(el('option', { value: l }, l));
   if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
   const hint = $('model-hint');
-  if (m) hint.textContent = `${m.note || ''} · ${fmtSize(m.size)}` + (m.multilingual ? ' · многоязычная' : '');
+  if (m) hint.textContent = `${m.note || ''} · ${fmtSize(m.size)}`;
 }
 
 async function ensureCatalog() {
@@ -424,27 +551,26 @@ function buildSections() {
   host.innerHTML = '';
   for (const s of SECTIONS) {
     const box = el('div', { class: 'sect', 'data-key': s.key });
-    box.appendChild(el('h2', null, `${s.title}<span class="tag" id="tag-${s.key}"></span>`));
+    box.appendChild(el('h2', null, `${t(s.titleKey)}<span class="tag" id="tag-${s.key}"></span>`));
 
     const srcField = el('div', { class: 'field' });
-    srcField.appendChild(el('label', null, 'Источник'));
+    srcField.appendChild(el('label', null, t('source')));
     const sel = el('select', { id: `src-${s.key}` });
     if (s.kind === 'model') {
-      sel.appendChild(el('option', { value: 'auto' }, 'Auto — скачивает плагин'));
-      sel.appendChild(el('option', { value: 'local' }, 'Локальная модель (путь)'));
+      sel.appendChild(el('option', { value: 'auto' }, t('srcAuto')));
+      sel.appendChild(el('option', { value: 'local' }, t('srcLocalModel')));
     } else {
-      sel.appendChild(el('option', { value: 'auto' }, 'Auto — скачивает плагин'));
-      sel.appendChild(el('option', { value: 'local' }, 'Локальная сборка (путь)'));
-      sel.appendChild(el('option', { value: 'version' }, 'Конкретная версия (скачать)'));
+      sel.appendChild(el('option', { value: 'auto' }, t('srcAuto')));
+      sel.appendChild(el('option', { value: 'local' }, t('srcLocal')));
+      sel.appendChild(el('option', { value: 'version' }, t('srcVersion')));
     }
     sel.addEventListener('change', syncVisibility);
     srcField.appendChild(sel);
     box.appendChild(srcField);
 
     if (s.kind === 'model') {
-      // выбор модели: пресет + язык (+ размер/описание)
       const modelBox = el('div', { class: 'field', id: 'modelbox' });
-      modelBox.appendChild(el('label', null, 'Модель'));
+      modelBox.appendChild(el('label', null, t('model')));
       const presetSel = el('select', { id: 'model-preset' });
       presetSel.addEventListener('change', syncLangOptions);
       modelBox.appendChild(presetSel);
@@ -452,46 +578,47 @@ function buildSections() {
       box.appendChild(modelBox);
 
       const langBox = el('div', { class: 'field', id: 'langbox' });
-      langBox.appendChild(el('label', null, 'Язык распознавания'));
+      langBox.appendChild(el('label', null, t('language')));
       langBox.appendChild(el('select', { id: 'model-language' }));
-      langBox.appendChild(el('div', { class: 'hint' }, 'auto — язык по модели (Whisper определяет сам)'));
+      langBox.appendChild(el('div', { class: 'hint' }, t('langAutoHint')));
       box.appendChild(langBox);
 
       const instRow = el('div', { class: 'mini', id: 'modelinstall' });
-      const instBtn = el('button', { type: 'button' }, 'Install model');
+      const instBtn = el('button', { type: 'button' }, t('installModel'));
       instBtn.addEventListener('click', async () => { if (await saveSettings()) install('model', ''); });
       instRow.appendChild(instBtn);
       box.appendChild(instRow);
 
       const localField = el('div', { class: 'field', id: `localbox-${s.key}` });
-      localField.appendChild(el('label', null, s.pathLabel));
+      localField.appendChild(el('label', null, t(s.pathKey)));
       localField.appendChild(el('input', { type: 'text', id: `path-${s.key}`, placeholder: 'C:\\models\\whisper-small' }));
       box.appendChild(localField);
 
       const famBox = el('div', { class: 'field', id: `fambox-${s.key}` });
-      famBox.appendChild(el('label', null, 'Тип модели'));
+      famBox.appendChild(el('label', null, t('family')));
       famBox.appendChild(el('select', { id: 'model-family' }));
-      famBox.appendChild(el('div', { class: 'hint' }, 'auto — определить по именам файлов (encoder/decoder/joiner)'));
+      famBox.appendChild(el('div', { class: 'hint' }, t('familyHint')));
       box.appendChild(famBox);
 
       const tok = el('div', { class: 'field', id: `tokbox-${s.key}` });
-      tok.appendChild(el('label', null, 'tokens.txt (необязательно, по умолчанию рядом с моделью)'));
+      tok.appendChild(el('label', null, t('tokens')));
       tok.appendChild(el('input', { type: 'text', id: 'path-tokens', placeholder: 'C:\\models\\tokens.txt' }));
       box.appendChild(tok);
     } else {
       const localField = el('div', { class: 'field', id: `localbox-${s.key}` });
-      localField.appendChild(el('label', null, s.pathLabel));
+      localField.appendChild(el('label', null, t(s.pathKey)));
       localField.appendChild(el('input', { type: 'text', id: `path-${s.key}`, placeholder: s.kind === 'ffmpeg' ? 'C:\\ffmpeg\\bin\\ffmpeg.exe' : 'C:\\sherpa-onnx' }));
       box.appendChild(localField);
+
       const verField = el('div', { class: 'field', id: `verbox-${s.key}` });
-      verField.appendChild(el('label', null, 'Версия (пусто = встроенный пин)'));
+      verField.appendChild(el('label', null, t('version')));
       const mini = el('div', { class: 'mini' });
       const verSel = el('select', { id: `ver-${s.key}` });
-      verSel.appendChild(el('option', { value: '' }, '— встроенный пин —'));
-      const refreshBtn = el('button', { type: 'button', title: 'Обновить список версий' }, '↻');
-      const instBtn = el('button', { type: 'button' }, 'Install');
+      verSel.appendChild(el('option', { value: '' }, t('versionPin')));
+      const refreshBtn = el('button', { type: 'button', title: t('refreshTitle') }, '↻');
+      const instBtn = el('button', { type: 'button' }, t('install'));
       refreshBtn.addEventListener('click', () => loadVersions(s.kind, s.key));
-      instBtn.addEventListener('click', () => install(s.kind, verSel.value));
+      instBtn.addEventListener('click', async () => { if (await saveSettings()) install(s.kind, verSel.value); });
       mini.appendChild(verSel);
       mini.appendChild(refreshBtn);
       mini.appendChild(instBtn);
@@ -537,16 +664,16 @@ function tagFor(key, data) {
   const ver = installed && installed.version ? ` ${installed.version}` : '';
   tag.className = 'tag';
   if (!st) { tag.textContent = ''; return; }
-  if (/error/i.test(st)) { tag.textContent = 'ошибка'; tag.classList.add('err'); return; }
-  if (/missing/i.test(st)) { tag.textContent = 'не установлено'; tag.classList.add('warn'); return; }
-  if (st === 'local') { tag.textContent = 'локальная'; tag.classList.add('ok'); return; }
+  if (/error/i.test(st)) { tag.textContent = t('statusError'); tag.classList.add('err'); return; }
+  if (/missing/i.test(st)) { tag.textContent = t('statusMissing'); tag.classList.add('warn'); return; }
+  if (st === 'local') { tag.textContent = t('statusLocal'); tag.classList.add('ok'); return; }
   if (key === 'model') {
     const info = data.modelInfo || {};
-    tag.textContent = 'готово' + (info.name ? ' · ' + info.name : '');
+    tag.textContent = t('statusReady') + (info.name ? ' · ' + info.name : '');
     tag.classList.add('ok');
     return;
   }
-  tag.textContent = 'готово' + ver; tag.classList.add('ok');
+  tag.textContent = t('statusReady') + ver; tag.classList.add('ok');
 }
 
 function renderSettings(data) {
@@ -559,8 +686,8 @@ function renderSettings(data) {
     const p = $(`path-${sec.key}`);
     if (p) p.value = v.localPath || '';
     if (sec.kind === 'model') {
-      const t = $('path-tokens');
-      if (t) t.value = v.tokensPath || '';
+      const tk = $('path-tokens');
+      if (tk) tk.value = v.tokensPath || '';
       if (CATALOG) {
         const preset = data.modelInfo && data.modelInfo.preset && data.modelInfo.preset !== 'local'
           ? data.modelInfo.preset : v.preset;
@@ -587,8 +714,8 @@ function renderSettings(data) {
     }
     tagFor(sec.key, data);
   }
-  const paths = data.resolved || {};
-  $('pathHint').textContent = 'Данные: ' + (data.settingsPath || paths.model || '');
+  $('pathHint').textContent = t('dataPath') + (data.settingsPath || '');
+  $('uiLang').value = LANG;
   syncVisibility();
 }
 
@@ -599,29 +726,29 @@ async function loadSettings() {
     renderSettings(d);
     const j = extract(await callTool('voice_install_status', {}));
     if (j && !j.done) { showJob(); pollJob(); }
-  } catch (e) { setMsg('Не удалось прочитать настройки: ' + e.message, 'err'); }
+  } catch (e) { setMsg(t('loadFailed') + e.message, 'err'); }
 }
 
 async function loadVersions(kind, key) {
   const hint = $(`verhint-${key}`);
-  hint.textContent = 'Запрашиваю список у GitHub…';
+  hint.textContent = t('versionsLoading');
   try {
     const d = extract(await callTool('voice_versions', { target: kind }));
     const list = d.versions || [];
     const sel = $(`ver-${key}`);
     const keep = sel.value;
     sel.innerHTML = '';
-    sel.appendChild(el('option', { value: '' }, '— встроенный пин —'));
+    sel.appendChild(el('option', { value: '' }, t('versionPin')));
     for (const v of list) {
-      const label = `${v.version}${v.sha256 ? '' : ' · без SHA (недоступно)'}`;
+      const label = `${v.version}${v.sha256 ? '' : ' · no SHA'}`;
       const o = el('option', { value: v.version }, label);
       if (!v.sha256) o.disabled = true;
       sel.appendChild(o);
     }
     if (keep) sel.value = keep;
-    hint.textContent = `Доступно версий: ${list.length}. Выбор сохраняется кнопкой Save settings.`;
+    hint.textContent = t('versionsOk', { n: list.length });
   } catch (e) {
-    hint.textContent = 'Список не получен: ' + e.message;
+    hint.textContent = t('versionsFail') + e.message;
   }
 }
 
@@ -635,7 +762,7 @@ function renderJob(j) {
   const el2 = $('jobBar').firstElementChild;
   el2.style.width = (j.pct || 0) + '%';
   el2.style.background = j.error ? 'var(--red)' : (j.done ? 'var(--green)' : 'var(--accent)');
-  const mb = (n) => (n / 1048576).toFixed(1) + ' МБ';
+  const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
   let text = j.phase || '';
   if (j.total > 0) text += ` · ${mb(j.bytes)} / ${mb(j.total)} (${j.pct}%)`;
   else if (j.bytes > 0) text += ` · ${mb(j.bytes)}`;
@@ -655,7 +782,7 @@ function pollJob() {
         else {
           const r = j.result || {};
           const parts = ['engine', 'model', 'ffmpeg'].filter((k) => r[k]).map((k) => k + (r.version ? ' ' + r.version : ''));
-          setMsg('Установлено: ' + (parts.join(', ') || 'готово'), 'ok');
+          setMsg(t('installed') + (parts.join(', ') || 'ok'), 'ok');
           await loadSettings();
         }
         setTimeout(() => { $('jobWrap').style.display = 'none'; }, 4000);
@@ -668,11 +795,11 @@ async function install(target, version) {
   try {
     await callTool('voice_install', { target, version: version || '' });
     $('jobBar').firstElementChild.style.width = '0%';
-    $('jobText').textContent = 'запуск…';
+    $('jobText').textContent = t('starting');
     showJob();
     pollJob();
   } catch (e) {
-    setMsg('Не удалось запустить установку: ' + e.message, 'err');
+    setMsg(t('installFailed') + e.message, 'err');
   }
 }
 
@@ -692,13 +819,13 @@ async function saveSettings() {
       patch[sec.key].version = $(`ver-${sec.key}`).value;
     }
   }
+  patch.ui = { language: LANG };
   $('saveBtn').disabled = true;
   try {
     const d = extract(await callTool('voice_settings_set', patch));
     if (d.ok === false) { setMsg('✗ ' + d.error, 'err'); return false; }
-    renderSettings({ ...(snap || {}), ...d, settings: d.settings, resolved: d.resolved, state: d.state, modelInfo: (snap && snap.modelInfo) });
-    const w = (d.warnings || []).join('; ');
-    setMsg(w ? 'Сохранено. ' + w : 'Сохранено', 'ok');
+    renderSettings({ ...(snap || {}), ...d, settings: d.settings, resolved: d.resolved, state: d.state, modelInfo: d.modelInfo });
+    setMsg(t('saved'), 'ok');
     return true;
   } catch (e) {
     setMsg('✗ ' + e.message, 'err');
@@ -707,6 +834,32 @@ async function saveSettings() {
     $('saveBtn').disabled = false;
   }
 }
+
+// ============ язык интерфейса ============
+function applyLang(lang) {
+  LANG = I18N[lang] ? lang : 'en';
+  T = I18N[LANG];
+  document.documentElement.lang = LANG;
+  const langSel = $('uiLang');
+  if (langSel) langSel.value = LANG;
+  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+  const ta = $('text');
+  if (ta) ta.placeholder = t('placeholder');
+  if (!recording) setBtn(t('micRecord'), true, false);
+  if (lastErr) { errBox.textContent = '✗ ' + lastErr; }
+  buildSections();
+  if (CATALOG) applyCatalog();
+  if (snap) renderSettings(snap);
+}
+
+async function setLang(lang, persist) {
+  applyLang(lang);
+  if (persist) {
+    try { await callTool('voice_settings_set', { ui: { language: LANG } }); } catch { }
+  }
+}
+
+$('uiLang').addEventListener('change', (e) => setLang(e.target.value, true));
 
 $('tabRec').addEventListener('click', () => {
   $('tabRec').classList.add('on'); $('tabSet').classList.remove('on');
@@ -720,11 +873,19 @@ $('tabSet').addEventListener('click', () => {
 $('saveBtn').addEventListener('click', saveSettings);
 $('reloadBtn').addEventListener('click', loadSettings);
 
-buildSections();
+// стартовый язык: настройка плагина -> язык хоста -> язык браузера -> en
+applyLang(pickLang());
 
-// стартовое подключение; неудача - в цикл переподключения
 (async () => {
-  try { await connect(); } catch { scheduleReconnect(); }
+  try {
+    await connect();
+    let saved = '';
+    try { saved = (extract(await callTool('voice_settings_get', {})).settings || {}).ui?.language || ''; } catch { }
+    const lang = saved || pickLang(hostLocale);
+    applyLang(lang);
+    // сервер тоже должен знать язык — иначе его сообщения придут на другом
+    if (!saved) { try { await callTool('voice_settings_set', { ui: { language: lang } }); } catch { } }
+  } catch { scheduleReconnect(); }
 })();
 </script>
 </body>
