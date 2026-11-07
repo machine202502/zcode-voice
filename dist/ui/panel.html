@@ -98,6 +98,7 @@
     <div class="langrow">
       <span data-i18n="uiLang">Interface</span>
       <select id="uiLang">
+        <option value="" data-i18n="langAuto">Auto</option>
         <option value="ru">Русский</option>
         <option value="en">English</option>
         <option value="zh">中文</option>
@@ -116,7 +117,7 @@
 // ============ i18n ============
 const I18N = {
   en: {
-    tabRecord: '🎙 Record', tabSettings: '⚙ Settings', uiLang: 'Interface',
+    tabRecord: '🎙 Record', tabSettings: '⚙ Settings', uiLang: 'Interface', langAuto: 'Auto (follow ZCode)',
     micRecord: '● Record', micStop: '■ Stop recording', micStarting: '● Starting microphone…', micTranscribing: '● Transcribing…',
     placeholder: 'Recognized text appears here; new recordings are appended',
     copy: '⧉ Copy', toChat: '⤴ To chat', clear: '✕ Clear',
@@ -149,7 +150,7 @@ const I18N = {
     aboutVoice: 'Also for Windows: Voice Button — a standalone offline dictation app',
   },
   ru: {
-    tabRecord: '🎙 Диктовка', tabSettings: '⚙ Настройки', uiLang: 'Интерфейс',
+    tabRecord: '🎙 Диктовка', tabSettings: '⚙ Настройки', uiLang: 'Интерфейс', langAuto: 'Авто (как в ZCode)',
     micRecord: '● Записать', micStop: '■ Остановить', micStarting: '● Запуск микрофона…', micTranscribing: '● Распознавание…',
     placeholder: 'Здесь появится распознанный текст; новые записи дописываются',
     copy: '⧉ Копировать', toChat: '⤴ В чат', clear: '✕ Очистить',
@@ -182,7 +183,7 @@ const I18N = {
     aboutVoice: 'Ещё для Windows: Voice Button — отдельное приложение диктовки офлайн',
   },
   zh: {
-    tabRecord: '🎙 录音', tabSettings: '⚙ 设置', uiLang: '界面语言',
+    tabRecord: '🎙 录音', tabSettings: '⚙ 设置', uiLang: '界面语言', langAuto: '自动（跟随 ZCode）',
     micRecord: '● 开始录音', micStop: '■ 停止录音', micStarting: '● 正在启动麦克风…', micTranscribing: '● 正在识别…',
     placeholder: '识别结果会显示在这里；新的录音会追加到末尾',
     copy: '⧉ 复制', toChat: '⤴ 发送', clear: '✕ 清除',
@@ -263,6 +264,18 @@ function scheduleReconnect() {
 window.addEventListener('message', (ev) => {
   const msg = ev.data;
   if (!msg || msg.jsonrpc !== '2.0') return;
+  // хост сообщает о смене языка ZCode — в режиме «авто» подхватываем сразу
+  if (msg.method === 'ui/notifications/host-context-changed') {
+    const loc = (msg.params && (msg.params.locale || (msg.params.hostContext && msg.params.hostContext.locale))) || '';
+    if (loc) {
+      hostLocale = loc;
+      if (!currentLangMode()) {
+        applyLang(pickLang(hostLocale));
+        callTool('voice_settings_set', { ui: { resolved: LANG } }).catch(() => { });
+      }
+    }
+    return;
+  }
   if (msg.id != null && pending.has(msg.id)) {
     const p = pending.get(msg.id);
     pending.delete(msg.id);
@@ -751,7 +764,8 @@ function renderSettings(data) {
     tagFor(sec.key, data);
   }
   $('pathHint').textContent = t('dataPath') + (data.settingsPath || '');
-  $('uiLang').value = LANG;
+  // в списке показываем режим: пусто = авто по языку ZCode
+  $('uiLang').value = (s.ui && s.ui.language) || '';
   pluginVersion = data.version || pluginVersion;
   renderAbout();
   syncVisibility();
@@ -857,7 +871,7 @@ async function saveSettings() {
       patch[sec.key].version = $(`ver-${sec.key}`).value;
     }
   }
-  patch.ui = { language: LANG };
+  patch.ui = { language: currentLangMode(), resolved: LANG };
   $('saveBtn').disabled = true;
   try {
     const d = extract(await callTool('voice_settings_set', patch));
@@ -878,8 +892,6 @@ function applyLang(lang) {
   LANG = I18N[lang] ? lang : 'en';
   T = I18N[LANG];
   document.documentElement.lang = LANG;
-  const langSel = $('uiLang');
-  if (langSel) langSel.value = LANG;
   for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
   const ta = $('text');
   if (ta) ta.placeholder = t('placeholder');
@@ -891,10 +903,17 @@ function applyLang(lang) {
   else renderAbout();
 }
 
-async function setLang(lang, persist) {
+// режим = выбор пользователя ('' = авто по языку ZCode)
+function currentLangMode() {
+  const sel = $('uiLang');
+  return sel ? sel.value : '';
+}
+
+async function setLang(mode, persist) {
+  const lang = mode || pickLang(hostLocale);
   applyLang(lang);
   if (persist) {
-    try { await callTool('voice_settings_set', { ui: { language: LANG } }); } catch { }
+    try { await callTool('voice_settings_set', { ui: { language: mode, resolved: LANG } }); } catch { }
   }
 }
 
@@ -920,10 +939,13 @@ applyLang(pickLang());
     await connect();
     let saved = '';
     try { saved = (extract(await callTool('voice_settings_get', {})).settings || {}).ui?.language || ''; } catch { }
+    // '' = авто: язык берём из ZCode, и при следующем запуске он снова актуален
     const lang = saved || pickLang(hostLocale);
     applyLang(lang);
-    // сервер тоже должен знать язык — иначе его сообщения придут на другом
-    if (!saved) { try { await callTool('voice_settings_set', { ui: { language: lang } }); } catch { } }
+    $('uiLang').value = saved; // показываем режим: пусто = авто
+    // сервер должен знать, какой язык сейчас реально на экране (для своих сообщений),
+    // но это НЕ выбор пользователя — ui.language остаётся пустым
+    try { await callTool('voice_settings_set', { ui: { resolved: lang } }); } catch { }
   } catch { scheduleReconnect(); }
 })();
 </script>

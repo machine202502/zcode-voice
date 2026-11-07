@@ -224,7 +224,9 @@ const DEFAULT_SETTINGS = {
   engine: { source: 'auto', localPath: '', version: '' },
   model: { source: 'auto', preset: DEFAULT_MODEL_ID, language: '', localPath: '', tokensPath: '', family: 'auto' },
   ffmpeg: { source: 'auto', localPath: '', version: '' },
-  ui: { language: '' }, // ru | en | zh; пусто — по языку хоста
+  // language — выбор пользователя (пусто = авто, следовать языку ZCode)
+  // resolved  — фактический язык панели, его пишет панель при старте
+  ui: { language: '', resolved: '' },
 };
 const UI_LANGS = new Set(['', 'ru', 'en', 'zh']);
 
@@ -315,7 +317,10 @@ const L10N = {
 
 function tr(key, vars) {
   let lang = 'en';
-  try { lang = readSettings().ui.language || 'en'; } catch { }
+  try {
+    const ui = readSettings().ui;
+    lang = ui.language || ui.resolved || 'en';
+  } catch { }
   const table = L10N[lang] || L10N.en;
   let s = table[key] || L10N.en[key] || key;
   if (vars) for (const k of Object.keys(vars)) s = s.split('{' + k + '}').join(String(vars[k]));
@@ -340,6 +345,8 @@ function readSettings() {
   } catch { }
   if (typeof s.ui.language !== 'string') s.ui.language = '';
   if (!UI_LANGS.has(s.ui.language)) s.ui.language = '';
+  if (typeof s.ui.resolved !== 'string') s.ui.resolved = '';
+  if (!['ru', 'en', 'zh'].includes(s.ui.resolved)) s.ui.resolved = '';
   for (const key of ['engine', 'model', 'ffmpeg']) {
     if (!SOURCES.has(s[key].source)) s[key].source = 'auto';
     if (key === 'model' && s[key].source === 'version') s[key].source = 'auto';
@@ -1163,10 +1170,16 @@ function validateSettings(patch) {
       next[key][f] = p[f].trim();
     }
   }
-  if (patch && patch.ui && typeof patch.ui === 'object' && typeof patch.ui.language === 'string') {
-    const lang = patch.ui.language.trim();
-    if (!UI_LANGS.has(lang)) return { error: tr('uiLangBad') };
-    next.ui.language = lang;
+  if (patch && patch.ui && typeof patch.ui === 'object') {
+    if (typeof patch.ui.language === 'string') {
+      const lang = patch.ui.language.trim();
+      if (!UI_LANGS.has(lang)) return { error: tr('uiLangBad') };
+      next.ui.language = lang;
+    }
+    if (typeof patch.ui.resolved === 'string') {
+      const r = patch.ui.resolved.trim();
+      next.ui.resolved = ['ru', 'en', 'zh'].includes(r) ? r : '';
+    }
   }
   if (!modelById(next.model.preset)) return { error: tr('unknownModel', { id: next.model.preset }) };
   if (!LOCAL_FAMILIES.some((f) => f.id === next.model.family)) return { error: tr('unknownFamily') };
